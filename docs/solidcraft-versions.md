@@ -1,0 +1,30 @@
+# Supported SolidCraft versions
+
+As of 16 Dec 2026 (Subshape 0.1.0). Subshape supports SolidCraft 0.62 and 0.65.
+
+Subshape keeps the same version policy as [Shipshape](https://github.com/loganrf/shipshape/blob/main/docs/solidcraft-versions.md),
+because both use the same host layer from [marinekit](https://github.com/loganrf/marinekit):
+
+1. At least one SolidCraft version from each of the last 3 weeks, and at most 3 versions at a time.
+2. One plugin package for each version in each release.
+3. The README has a note near the top that names the supported versions.
+
+`plugin/hosts.json` lists the versions. `plugin/hosts.py` reads and checks it (`check`, `list`,
+`matrix`, `weeks`, `features`, `nearest`). `tests/test_hosts.py` checks that the file keeps the
+rules and agrees with `pyproject.toml`, `plugin.json`, the plugin crate and the README.
+
+## Add a SolidCraft version
+
+1. Add it to `plugin/hosts.json` (oldest first). If a supported version falls out of the 3-week
+   window, take it out.
+2. Change the `solidcraft` pin in `pyproject.toml` and the README note.
+3. If code needs a version feature, add it to `[features]` in `plugin/subshape-src/Cargo.toml`
+   and list it in `hosts.json`. Shipshape's features (`host-0-65`) are for its own surface cuts;
+   Subshape needs none yet.
+4. CI runs the plugin test cases and `solidcraft plugin check` for each version.
+
+## Test results
+
+| Date | SolidCraft | Plugin test cases | `plugin check` |
+| --- | --- | --- | --- |
+| 16 Dec 2026 | 0.65 | 1 of 1 pass | no problems |

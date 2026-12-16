@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "subshape"
+version = "0.1.0"
+description = "Naval architecture of submerged craft (AUVs, ROVs, submarines) for SolidCraft"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = [
+    "solidcraft>=0.62,<0.66",
+    "numpy>=1.24",
+    "marinekit[host] @ git+https://github.com/loganrf/marinekit@47f16bfa90bea1187112939049e2bacc266e82f7",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.scripts]
+subshape = "subshape.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "cad: needs a headless SolidCraft (downloads solidcraft-cli on first use)",
+]

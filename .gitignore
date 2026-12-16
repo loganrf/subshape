@@ -1,0 +1,6 @@
+target/
+__pycache__/
+*.egg-info/
+.venv/
+plugin/dist/
+plugin/subshape/subshape.wasm
