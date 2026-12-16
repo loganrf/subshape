@@ -22,6 +22,13 @@
       "component.metadata",
       "component.metadata.set",
       "construct.plane.offset",
+      "drawing.create",
+      "drawing.delete",
+      "drawing.list",
+      "drawing.open",
+      "drawing.sheet.set",
+      "drawing.symbol.define",
+      "drawing.symbol.place",
       "inspect.measure",
       "note.add",
       "note.list",
@@ -354,6 +361,11 @@
               "type": "boolean",
               "title": "Show a design note",
               "default": true
+            },
+            "draw": {
+              "type": "boolean",
+              "title": "Make the drawing \"Subshape submerged state\"",
+              "default": true
             }
           }
         }
@@ -394,6 +406,11 @@
             "note": {
               "type": "boolean",
               "title": "Show a design note",
+              "default": true
+            },
+            "draw": {
+              "type": "boolean",
+              "title": "Make the drawing \"Subshape buoyancy against depth\"",
               "default": true
             }
           }
