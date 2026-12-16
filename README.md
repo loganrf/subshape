@@ -6,3 +6,43 @@
 code, tests and documents in this repository. Logan gives the requirements and the decisions, and
 reviews and merges the pull requests. Do not use the results for design approval, class, flag or
 safety decisions without an independent check.
+
+Subshape does naval architecture of submerged craft (AUVs, ROVs and small submarines) on the
+exact B-rep of a SolidCraft assembly. [Shipshape](https://github.com/loganrf/shipshape) does
+surface craft. Both use the shared host layer in [marinekit](https://github.com/loganrf/marinekit).
+
+**Supported SolidCraft versions:** 0.62 and 0.65 (Subshape 0.1.0). Subshape supports at least
+one SolidCraft version from each of the last 3 weeks, and at most 3 versions at a time. Each
+release has one plugin package for each version. See
+[docs/solidcraft-versions.md](docs/solidcraft-versions.md).
+
+**Status (16 Dec 2026): skeleton (phase S0c).** The plugin has one entry, **About Subshape**.
+The plan is in the "Subshape: specification" document: S1 submerged hydrostatics (net buoyancy,
+B, G, BG, rest trim and heel, buoyancy against depth, Myring hull), S2 drag, speed and endurance
+(release 0.1.0 of the analyses), then the 6-DOF model export, open-frame ROVs, ballast and diving,
+and pressure housings.
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `src/subshape/` | The Python package (`subshape` command) |
+| `plugin/subshape/` | The plugin package folder: `plugin.json`, icons, test cases |
+| `plugin/subshape-src/` | The Rust crate of the plugin component. It uses `marinekit-host` for the WIT bindings and the host layer. |
+| `plugin/hosts.json`, `hosts.py` | The supported SolidCraft versions |
+| `plugin/build.sh`, `package.sh` | Build the component; make one package per SolidCraft version (`package.sh --all`) |
+| `solidcraft-workshop.json`, `WORKSHOP.md`, `plugin/workshop.py` | The Workshop listing (not listed yet, [docs/workshop.md](docs/workshop.md)) |
+
+## Install (development)
+
+```
+pip install -e '.[test]'
+rustup target add wasm32-unknown-unknown   # and install wasm-tools
+plugin/build.sh 0.65.0
+solidcraft plugin test plugin/subshape --require-cases
+python -m pytest -q
+```
+
+In SolidCraft, open File > Plugins..., click Install plugin... and select a package from a
+release (`subshape-plugin-<version>-solidcraft-<major.minor>.zip`).
+

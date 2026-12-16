@@ -1,0 +1,29 @@
+{
+  "id": "subshape",
+  "name": "Subshape",
+  "version": "0.1.0",
+  "description": "Naval architecture of submerged craft (AUVs, ROVs, submarines) on a SolidCraft assembly. Skeleton: the analyses come in the next releases.",
+  "min_host_version": "0.62.0",
+  "updates": {"github": "loganrf/subshape"},
+  "capabilities": ["commands@0.2", "host@0.1", "storage@0.1", "dialog@0.1"],
+  "runtime": {
+    "module": "subshape.wasm",
+    "commands": ["note.add", "note.list", "note.update", "storage.get", "storage.set"],
+    "limits": {"fuel": 20000000000, "memory_mib": 128, "deadline_ms": 30000},
+    "data_format": 1,
+    "entries": [
+      {
+        "name": "about",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "title": "About Subshape",
+          "x-solidcraft-icon": "icons/about.svg",
+          "properties": {
+            "note": {"type": "boolean", "title": "Show a design note", "default": true}
+          }
+        }
+      }
+    ]
+  }
+}

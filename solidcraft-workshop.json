@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "id": "subshape",
+  "name": "Subshape",
+  "kind": "plugin",
+  "version": "0.1.0",
+  "licence": "MIT",
+  "min_app_version": "0.65.0",
+  "summary": "Naval architecture of submerged craft (AUVs, ROVs, submarines): buoyancy, trim, stability, drag and endurance. Early skeleton.",
+  "description": "WORKSHOP.md",
+  "category": "other",
+  "tags": [
+    "naval-architecture",
+    "auv",
+    "rov",
+    "submarine",
+    "underwater",
+    "buoyancy",
+    "marine",
+    "hydrostatics"
+  ],
+  "permissions": [
+    "commands:note",
+    "commands:storage"
+  ],
+  "files": [
+    {
+      "asset": "subshape-0.1.0.zip",
+      "role": "package"
+    },
+    {
+      "path": "docs/img/workshop-cover.png",
+      "role": "image"
+    }
+  ]
+}

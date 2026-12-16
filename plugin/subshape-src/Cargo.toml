@@ -1,0 +1,26 @@
+[package]
+name = "subshape-src"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# A crate of its own. It builds the Subshape plugin's WebAssembly component.
+[workspace]
+
+[dependencies]
+serde_json = "1"
+# The shared host layer and the WIT bindings (https://github.com/loganrf/marinekit). Pin a tag; a
+# new tag comes in a normal PR.
+marinekit-host = { git = "https://github.com/loganrf/marinekit", rev = "575a50e6f4cace89cf6fcb8bdf843d9fc9fb2f01" }
+
+# Host features: code that only one SolidCraft version needs goes behind a feature named for that
+# version (for example host-0-65), and plugin/hosts.json lists the feature for the version.
+[features]
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

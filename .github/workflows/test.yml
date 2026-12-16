@@ -1,0 +1,94 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "37 5 * * 1"   # weekly: catch a new SolidCraft release early
+  workflow_dispatch:
+
+jobs:
+  hosts:
+    name: SolidCraft versions (plugin/hosts.json)
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.hosts.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: hosts
+        run: |
+          python3 plugin/hosts.py check
+          python3 plugin/hosts.py weeks
+          echo "matrix=$(python3 plugin/hosts.py matrix)" >> "$GITHUB_OUTPUT"
+
+  python:
+    name: tests (Python ${{ matrix.python }}, SolidCraft ${{ matrix.host.minor }})
+    needs: hosts
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.13"]
+        host: ${{ fromJSON(needs.hosts.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install -e '.[test]' "solidcraft==${{ matrix.host.pip }}"
+      - run: python -m pytest -q
+
+  plugin:
+    name: plugin (Rust component, SolidCraft ${{ matrix.host.minor }})
+    needs: hosts
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        host: ${{ fromJSON(needs.hosts.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/solidcraft
+          key: solidcraft-cli-${{ runner.os }}-${{ matrix.host.solidcraft }}
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-tools
+      - run: cargo test --lib --manifest-path plugin/subshape-src/Cargo.toml
+      - run: plugin/package.sh "${{ matrix.host.solidcraft }}"
+      - run: pip install -e '.[test]' "solidcraft==${{ matrix.host.pip }}"
+      - name: Test cases and package check
+        run: |
+          solidcraft plugin test plugin/subshape --require-cases
+          solidcraft plugin check "plugin/dist/subshape-solidcraft-${{ matrix.host.minor }}.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: subshape-plugin-solidcraft-${{ matrix.host.minor }}
+          path: plugin/dist/subshape-solidcraft-${{ matrix.host.minor }}.zip
+
+  latest:
+    # The newest SolidCraft on PyPI. Green here is the first sign that a new SolidCraft can join
+    # plugin/hosts.json (docs/solidcraft-versions.md).
+    name: tests (latest SolidCraft)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-tools
+      - run: pip install -e '.[test]' && pip install --upgrade --no-deps solidcraft
+      - run: python -c "import solidcraft; print('solidcraft', solidcraft.__version__)"
+      - run: plugin/build.sh "$(python3 plugin/hosts.py nearest "$(python -c 'import solidcraft; print(solidcraft.__version__)')")"
+      - run: solidcraft plugin test plugin/subshape --require-cases
+      - run: python -m pytest -q
