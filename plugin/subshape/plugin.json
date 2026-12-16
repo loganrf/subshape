@@ -786,6 +786,171 @@
             }
           }
         }
+      },
+      {
+        "name": "thrust-allocation",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "title": "Thrust allocation",
+          "x-solidcraft-icon": "icons/thrust-allocation.svg",
+          "x-solidcraft-field-order": "declared",
+          "description": "Open-frame craft: the allocation matrix of the thrusters (role thruster), the largest pure force and moment in each direction, and the speed in each direction.",
+          "properties": {
+            "water": {
+              "type": "string",
+              "title": "Water",
+              "enum": [
+                "design",
+                "fresh",
+                "seawater"
+              ],
+              "default": "design",
+              "description": "design: the water case of the entry Water (seawater if none)"
+            },
+            "depth": {
+              "type": "number",
+              "title": "Depth (m)",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 6500
+            },
+            "origin": {
+              "type": "string",
+              "title": "Moments about",
+              "enum": [
+                "cg",
+                "cb"
+              ],
+              "default": "cg",
+              "description": "cg: centre of gravity; cb: centre of buoyancy"
+            },
+            "dofs": {
+              "type": "integer",
+              "title": "Pure directions",
+              "enum": [
+                4,
+                6
+              ],
+              "default": 4,
+              "description": "4: surge, sway, heave and yaw pure, roll and pitch free (stable by BG); 6: all six pure"
+            },
+            "margin_pct": {
+              "type": "number",
+              "title": "Drag margin (%; blank: the value of Sub drag)",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "cd_surge": {
+              "type": "number",
+              "title": "Surge C_D·A (m²; blank: the drag model)",
+              "exclusiveMinimum": 0
+            },
+            "cd_sway": {
+              "type": "number",
+              "title": "Sway C_D·A (m²; blank: the drag model)",
+              "exclusiveMinimum": 0
+            },
+            "cd_heave": {
+              "type": "number",
+              "title": "Heave C_D·A (m²; blank: the drag model)",
+              "exclusiveMinimum": 0
+            },
+            "note": {
+              "type": "boolean",
+              "title": "Show a design note",
+              "default": true
+            },
+            "draw": {
+              "type": "boolean",
+              "title": "Make the drawing \"Subshape thruster layout\"",
+              "default": true
+            }
+          }
+        }
+      },
+      {
+        "name": "tether",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "title": "Tether",
+          "x-solidcraft-icon": "icons/tether.svg",
+          "x-solidcraft-field-order": "declared",
+          "description": "The normal drag of the tether in a current, the load at the craft, and the current that the craft holds with its thrusters.",
+          "properties": {
+            "diameter_mm": {
+              "type": "number",
+              "title": "Tether diameter (mm)",
+              "default": 8.0,
+              "exclusiveMinimum": 0,
+              "maximum": 100
+            },
+            "length_m": {
+              "type": "number",
+              "title": "Length in the water (m)",
+              "default": 50.0,
+              "exclusiveMinimum": 0,
+              "maximum": 10000
+            },
+            "current": {
+              "type": "number",
+              "title": "Current (m/s)",
+              "default": 0.5,
+              "minimum": 0,
+              "maximum": 5
+            },
+            "cn": {
+              "type": "number",
+              "title": "Normal drag coefficient C_n",
+              "default": 1.2,
+              "exclusiveMinimum": 0,
+              "maximum": 3
+            },
+            "water": {
+              "type": "string",
+              "title": "Water",
+              "enum": [
+                "design",
+                "fresh",
+                "seawater"
+              ],
+              "default": "design",
+              "description": "design: the water case of the entry Water (seawater if none)"
+            },
+            "depth": {
+              "type": "number",
+              "title": "Depth (m)",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 6500
+            },
+            "origin": {
+              "type": "string",
+              "title": "Moments about",
+              "enum": [
+                "cg",
+                "cb"
+              ],
+              "default": "cg"
+            },
+            "dofs": {
+              "type": "integer",
+              "title": "Pure directions",
+              "enum": [
+                4,
+                6
+              ],
+              "default": 4,
+              "description": "4: surge, sway, heave and yaw pure, roll and pitch free (stable by BG); 6: all six pure"
+            },
+            "note": {
+              "type": "boolean",
+              "title": "Show a design note",
+              "default": true
+            }
+          }
+        }
       }
     ],
     "permissions": {

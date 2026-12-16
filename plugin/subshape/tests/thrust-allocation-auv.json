@@ -1,0 +1,6 @@
+{
+  "entry": "thrust-allocation",
+  "design": "auv.sc",
+  "params": {"note": true, "draw": false},
+  "expect": {"reply": {"result": {"origin": "cg"}}}
+}
