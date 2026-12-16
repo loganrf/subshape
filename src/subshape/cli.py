@@ -204,6 +204,26 @@ def cmd_performance(args) -> int:
     return 0
 
 
+def cmd_dof(args) -> int:
+    from .dof import from_design
+
+    w = _water(args.water)
+    with _open(args.design, [args.out, args.yaml]) as cad:
+        d = _read(cad, args)
+        m = from_design(cad, d, w, depth=args.depth, speed=args.speed, origin=args.ref, panels=args.panels,
+                        margin_pct=args.margin)
+    _dump(args.out, m.as_dict())
+    if args.yaml:
+        Path(args.yaml).write_text(m.to_yaml() + "\n")
+    c = m.coefficients
+    print(f"  mass {m.mass:.3f} kg, W {m.weight:.2f} N, B {m.buoyancy:.2f} N, {m.hull['panels']} panels", file=sys.stderr)
+    print(f"  X_udot {c['X_udot']:.3f} kg, Y_vdot {c['Y_vdot']:.3f} kg, Z_wdot {c['Z_wdot']:.3f} kg, "
+          f"M_qdot {c['M_qdot']:.4f} kg·m², N_rdot {c['N_rdot']:.4f} kg·m²", file=sys.stderr)
+    for n in m.notes:
+        print(f"  note: {n}", file=sys.stderr)
+    return 0
+
+
 def _drag_args(q) -> None:
     q.add_argument("--depth", type=float, default=0.0, help="depth for the water density, m")
     q.add_argument("--margin", type=float, default=0.0, help="drag margin, percent (UW-33)")
@@ -279,6 +299,16 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--wake", type=float, default=0.0, help="wake fraction w")
     q.add_argument("--thrust-deduction", type=float, default=0.0, help="thrust deduction t")
     q.set_defaults(fn=cmd_performance)
+
+    q = sub.add_parser("dof", help="6-DOF model in the Fossen form: M_RB, M_A, damping, lift (UW-60 to UW-64)")
+    _common(q)
+    q.add_argument("--depth", type=float, default=0.0)
+    q.add_argument("--speed", type=float, default=1.5, help="reference speed for X_u|u|, m/s")
+    q.add_argument("--ref", dest="ref", default="cb", choices=["cb", "cg"], help="origin of the body frame: centre of buoyancy or of gravity")
+    q.add_argument("--panels", type=int, default=1500, help="about this many hull panels")
+    q.add_argument("--margin", type=float, default=0.0, help="drag margin, percent")
+    q.add_argument("--yaml", help="also write the model as YAML")
+    q.set_defaults(fn=cmd_dof)
 
     q = sub.add_parser("water", help="pressure and density against depth for a water case (UW-21)")
     q.add_argument("--water", help="fresh, seawater, or S,T")
