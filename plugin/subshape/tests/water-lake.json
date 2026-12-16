@@ -1,0 +1,5 @@
+{
+  "entry": "water",
+  "params": {"preset": "custom", "name": "lake", "salinity": 0.5, "temperature": 6.0},
+  "expect": {"reply": {"result": {"water": {"name": "lake", "salinity": 0.5, "temperature": 6.0}}}}
+}

@@ -20,8 +20,15 @@
     "hydrostatics"
   ],
   "permissions": [
+    "commands:component",
+    "commands:construct",
+    "commands:inspect",
     "commands:note",
-    "commands:storage"
+    "commands:parameters",
+    "commands:sketch",
+    "commands:solid",
+    "commands:storage",
+    "commands:timeline"
   ],
   "files": [
     {

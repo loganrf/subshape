@@ -1,0 +1,6 @@
+{
+  "entry": "sub-hydro",
+  "design": "auv.sc",
+  "params": {"water": "seawater", "depth": 0.0, "note": true},
+  "expect": {"reply": {"result": {"stable": true}}, "model": {"body_count": 2}}
+}

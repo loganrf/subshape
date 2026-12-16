@@ -1,0 +1,6 @@
+{
+  "entry": "sub-role",
+  "design": "auv.sc",
+  "params": {"component": "Trim foam", "role": "foam", "foam_bulk_modulus_mpa": "2500", "foam_uptake_pct": "1.0"},
+  "expect": {"reply": {"result": {"component": "Trim foam"}}, "model": {"body_count": 2}}
+}

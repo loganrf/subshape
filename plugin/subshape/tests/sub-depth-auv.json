@@ -1,0 +1,6 @@
+{
+  "entry": "sub-depth",
+  "design": "auv.sc",
+  "params": {"water": "both", "depths": "0:300:100", "note": true},
+  "expect": {"reply": {"result": {"rated_depth": 300.0}}, "model": {"body_count": 2}}
+}

@@ -67,6 +67,8 @@ jobs:
         run: |
           solidcraft plugin test plugin/subshape --require-cases
           solidcraft plugin check "plugin/dist/subshape-solidcraft-${{ matrix.host.minor }}.zip"
+      - name: Plugin entries against the Python package
+        run: python -m pytest -q tests/test_plugin_s1.py
       - uses: actions/upload-artifact@v4
         with:
           name: subshape-plugin-solidcraft-${{ matrix.host.minor }}

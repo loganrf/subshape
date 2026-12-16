@@ -1,0 +1,5 @@
+{
+  "entry": "myring-hull",
+  "params": {"a": 191.0, "b": 654.0, "c": 541.0, "d": 191.0, "n": 2.0, "theta": 25.0},
+  "expect": {"reply": {"result": {"body": "Hull", "component": "Hull"}}, "model": {"body_count": 1}}
+}

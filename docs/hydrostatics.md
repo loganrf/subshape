@@ -1,7 +1,7 @@
 # Submerged hydrostatics and the buoyancy budget
 
-This page tells you how to use the S1 analyses of the `subshape` command (Python). The plugin
-entries come in step S1b. The requirement ids (UW-xx) and the validation ids (V-xx) are in the
+This page tells you how to use the S1 analyses, in the plugin and in the `subshape` command
+(Python). The two use the same methods. The tests compare their results. The requirement ids (UW-xx) and the validation ids (V-xx) are in the
 "Subshape: specification" document.
 
 ## 1. Set the roles
@@ -124,6 +124,25 @@ The presets are `fresh` (S 0, T 15 °C) and `seawater` (S 35.16504 g/kg, which i
 Salinity 35, T 15 °C). Density comes from TEOS-10 (the `gsw` package). The ITTC 2011 tables use
 the same seawater formulation, so the surface values agree with them. All forces use
 g = 9.80665 m/s².
+
+## Plugin entries
+
+| Entry | Use | Python |
+| --- | --- | --- |
+| **Myring hull** (`myring-hull`) | Section 2, the hull | `subshape myring` |
+| **Fins** (`fins`) | Section 2, the fins. "Hull radius from the Myring parameters" uses `myring_*` for the root; else the hull's bounding box | `subshape myring --fins` |
+| **Sub role** (`sub-role`) | Section 1: the role and the properties of a component. An empty value removes a property | component properties |
+| **Water** (`water`) | Section 5: the water case of the design (kept in the design) | `--water` |
+| **Sub hydrostatics** (`sub-hydro`) | Section 3. The result goes in the note "Subshape: submerged state" | `subshape hydro` |
+| **Sub depth** (`sub-depth`) | Section 4. The table goes in the note "Subshape: buoyancy against depth" | `subshape depth` |
+
+In the analysis entries, "Water" is `design` (the case of the entry Water, else seawater),
+`fresh` or `seawater`. Sub depth also has `both` (fresh water and seawater, the default).
+
+The plugin cannot load `gsw`. It carries a TEOS-10 table of ρ(S, T, p) that the Python package
+makes (`python -m subshape.water > plugin/subshape-src/src/water_table.rs`): S 0 to 45 g/kg,
+T −2 to 40 °C, p 0 to 7000 dbar. The interpolated density is within 2 × 10⁻⁵ of `gsw`. The
+plugin accepts depths to 6500 m.
 
 ## Validation
 
