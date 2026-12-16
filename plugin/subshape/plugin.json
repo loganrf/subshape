@@ -960,7 +960,7 @@
           "title": "Pressure housing",
           "x-solidcraft-icon": "icons/housing.svg",
           "x-solidcraft-field-order": "declared",
-          "description": "Collapse and yield pressure and allowable depth of the bodies with the property subshape.housing (cylinder, sphere, plate), by classical formulas. The ABS 2024 criteria are not applied yet.",
+          "description": "Allowable pressure and depth of the bodies with the property subshape.housing: cylinders (with flat-bar ring frames) and spheres by ABS 2025 Section 6, flat end caps by plate formulas.",
           "properties": {
             "water": {
               "type": "string",
@@ -975,24 +975,17 @@
             },
             "depth": {
               "type": "number",
-              "title": "Depth to check (m)",
+              "title": "Design depth (m)",
               "default": 100,
               "minimum": 0,
               "maximum": 6500
             },
             "safety": {
               "type": "number",
-              "title": "Safety factor on collapse or yield",
+              "title": "Safety factor for flat end caps (not in ABS Section 6)",
               "default": 1.5,
               "minimum": 1,
               "maximum": 10
-            },
-            "knockdown": {
-              "type": "number",
-              "title": "Sphere buckling: fraction of the classical value",
-              "default": 0.2,
-              "exclusiveMinimum": 0,
-              "maximum": 1
             },
             "note": {
               "type": "boolean",

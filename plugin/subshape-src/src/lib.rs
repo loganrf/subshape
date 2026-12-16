@@ -943,12 +943,8 @@ fn housing_entry(p: &Value) -> Result<Value, PluginError> {
     let w = pick_water(s(p, "water", "design"))?;
     let depth = depth_of(p)?;
     let safety = f(p, "safety", housing::SAFETY)?;
-    let knock = f(p, "knockdown", housing::KNOCKDOWN)?;
     if !(1.0..=10.0).contains(&safety) {
         return Err(invalid("safety", "the safety factor must be 1 to 10"));
-    }
-    if !(knock > 0.0 && knock <= 1.0) {
-        return Err(invalid("knockdown", "the knock-down factor must be above 0 and not above 1"));
     }
     let d = design::read(None)?;
     let mut out = vec![];
@@ -963,28 +959,32 @@ fn housing_entry(p: &Value) -> Result<Value, PluginError> {
         let (h, wn) = housing::from_body(name, &kind, num3(&b["lo"]), num3(&b["hi"]), vol, b["area"].as_f64().unwrap_or(0.0), &b["props"])
             .map_err(|e| invalid("design", e))?;
         warnings.extend(wn);
-        out.push(housing::check(&h, &w, depth, safety, knock).map_err(|e| invalid("safety", e))?);
+        out.push(housing::check(&h, &w, depth, safety).map_err(|e| invalid("safety", e))?);
     }
     if out.is_empty() {
         warnings.push(format!("no housing: give a body the property {} (cylinder, sphere or plate)", housing::HOUSING_KEY));
     }
     let gov = out.iter().min_by(|a, b| a["allowable"].as_f64().unwrap_or(f64::INFINITY)
         .partial_cmp(&b["allowable"].as_f64().unwrap_or(f64::INFINITY)).unwrap()).cloned();
-    store("housing", json!({"safety": safety, "knockdown": knock, "depth": depth}))?;
-    let r = json!({"water": w.to_json(), "depth": depth, "safety": safety, "knockdown": knock, "housings": out,
+    let all_ok = if out.is_empty() { Value::Null } else { json!(out.iter().all(|h| h["ok"].as_bool().unwrap_or(false))) };
+    store("housing", json!({"safety": safety, "depth": depth}))?;
+    let r = json!({"water": w.to_json(), "depth": depth, "safety": safety, "housings": out, "ok": all_ok,
                    "allowable_depth": gov.as_ref().map(|g| g["allowable_depth"].clone()).unwrap_or(Value::Null),
                    "governing": gov.as_ref().map(|g| g["name"].clone()).unwrap_or(Value::Null),
                    "warnings": warnings,
-                   "basis": "classical formulas; ABS 2024 Section 6 criteria not applied (rule text not read)"});
+                   "basis": "ABS 2025 Section 6 (cylinders 6/9, spheres 6/11); flat plates by plate formulas"});
     if p["note"].as_bool().unwrap_or(true) {
         let n = |v: &Value| v.as_f64().unwrap_or(f64::NAN);
-        let mut t = format!("{HOUSING}\nClassical formulas, safety factor {safety}; ABS 2024 criteria not applied yet\n");
+        let mut t = format!("{HOUSING}\nABS 2025 Section 6 (cylinders 6/9, spheres 6/11); flat plates: safety factor {safety}\n");
         for h in r["housings"].as_array().into_iter().flatten().take(6) {
             let ad = match h["allowable_depth"].as_f64() { Some(x) => format!("{x:.1} m"), None => "over 6500 m".into() };
-            t.push_str(&format!("{} ({}): R {:.1} mm, t {:.2} mm; {} {:.3} MPa; allowable {ad}; {} at {depth} m\n",
+            t.push_str(&format!("{} ({}): R {:.1} mm, t {:.2} mm; {}; P_all {:.3} MPa, allowable {ad}; {} at {depth} m\n",
                                 h["name"].as_str().unwrap_or(""), h["kind"].as_str().unwrap_or(""), n(&h["housing"]["radius"]) * 1e3,
-                                n(&h["housing"]["wall"]) * 1e3, h["governing"].as_str().unwrap_or(""), n(&h["collapse"]) / 1e6,
+                                n(&h["housing"]["wall"]) * 1e3, h["governing"].as_str().unwrap_or(""), n(&h["allowable"]) / 1e6,
                                 if h["ok"].as_bool().unwrap_or(false) { "OK" } else { "NOT OK" }));
+            for q in h["requirements"].as_array().into_iter().flatten().filter(|q| !q["ok"].as_bool().unwrap_or(true)) {
+                t.push_str(&format!("  fails {} ({})\n", q["check"].as_str().unwrap_or(""), q["clause"].as_str().unwrap_or("")));
+            }
         }
         for wn in r["warnings"].as_array().into_iter().flatten().take(4) {
             t.push_str(&format!("Warning: {}\n", wn.as_str().unwrap_or("")));

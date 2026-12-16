@@ -269,11 +269,11 @@ def cmd_housing(args) -> int:
     w = _water(args.water)
     with _open(args.design, [args.out]) as cad:
         d = _read(cad, args)
-    r = from_design(d, w, args.depth, safety=args.safety, knockdown=args.knockdown)
+    r = from_design(d, w, args.depth, safety=args.safety)
     _dump(args.out, r)
     for h in r["housings"]:
         ad = h["allowable_depth"]
-        print(f"  {h['name']} ({h['kind']}): {h['governing']} at {h['collapse'] / 1e6:.3f} MPa; allowable depth "
+        print(f"  {h['name']} ({h['kind']}): {h['governing']}; P_all {h['allowable'] / 1e6:.3f} MPa; allowable depth "
               f"{'over 6500' if ad is None else f'{ad:.1f}'} m; {'OK' if h['ok'] else 'NOT OK'} at {args.depth:g} m",
               file=sys.stderr)
     for n in r["warnings"]:
@@ -383,11 +383,10 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--current", type=float, default=0.5, help="current for the tether drag, m/s")
     q.set_defaults(fn=cmd_allocation)
 
-    q = sub.add_parser("housing", help="pressure housing checks, classical formulas (UW-80 to UW-84)")
+    q = sub.add_parser("housing", help="pressure housing checks, ABS 2025 Section 6 (UW-80 to UW-84)")
     _common(q)
     q.add_argument("--depth", type=float, default=100.0, help="the depth to check, m")
-    q.add_argument("--safety", type=float, default=1.5, help="safety factor on the collapse or yield pressure")
-    q.add_argument("--knockdown", type=float, default=0.2, help="sphere buckling: fraction of the classical value")
+    q.add_argument("--safety", type=float, default=1.5, help="safety factor for flat plates (not in ABS Section 6)")
     q.set_defaults(fn=cmd_housing)
 
     q = sub.add_parser("water", help="pressure and density against depth for a water case (UW-21)")

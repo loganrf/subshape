@@ -1,5 +1,5 @@
-//! Pressure housing checks (S6, UW-80 to UW-84): the port of `subshape.housing`. Classical
-//! formulas; the ABS 2024 Section 6 criteria follow when the rule text is available.
+//! Pressure housing checks (S6, UW-80 to UW-84): the port of `subshape.housing`. Cylinders and
+//! spheres by ABS 2025 Section 6 (6/9, 6/11); flat plates by plate formulas with a safety factor.
 
 use serde_json::{Value, json};
 
@@ -14,8 +14,11 @@ pub const MATERIAL_KEY: &str = "subshape.material";
 pub const YIELD_KEY: &str = "subshape.yield_mpa";
 pub const E_KEY: &str = "subshape.e_gpa";
 pub const NU_KEY: &str = "subshape.nu";
+pub const WEB_KEY: &str = "subshape.frame_web_mm";
+pub const DEPTH_KEY: &str = "subshape.frame_depth_mm";
+pub const SIDE_KEY: &str = "subshape.frame_side";
+pub const LC_KEY: &str = "subshape.compartment_mm";
 pub const SAFETY: f64 = 1.5;
-pub const KNOCKDOWN: f64 = 0.2;
 
 /// Typical properties (σy MPa, E GPa, ν).
 pub const MATERIALS: [(&str, f64, f64, f64); 5] = [
@@ -45,6 +48,9 @@ pub struct Housing {
     pub edge: String,
     pub material: Material,
     pub measured: Vec<String>,
+    /// Flat-bar ring frames: (spacing, web, depth) m and internal (true) or external.
+    pub frame: Option<(f64, f64, f64, bool)>,
+    pub compartment: f64,
 }
 
 impl Housing {
@@ -126,15 +132,41 @@ pub fn from_body(name: &str, kind: &str, lo: [f64; 3], hi: [f64; 3], volume: f64
             }
             measured.push("radius".into());
             measured.push("length".into());
-            let bay = match mm(props, FRAME_KEY, name)? {
+            let spacing = mm(props, FRAME_KEY, name)?;
+            let (web, depth) = (mm(props, WEB_KEY, name)?, mm(props, DEPTH_KEY, name)?);
+            let mut frame = None;
+            let bay = match spacing {
                 Some(b) => b,
                 None => {
                     measured.push("bay = length (no frames)".into());
                     length
                 }
             };
+            match (spacing, web, depth) {
+                (None, w, d) => {
+                    if w.is_some() || d.is_some() {
+                        warnings.push(format!("{name}: {WEB_KEY} and {DEPTH_KEY} need {FRAME_KEY}: no frames are used"));
+                    }
+                }
+                (Some(b), Some(w), Some(d)) => {
+                    let side = text(props, SIDE_KEY).unwrap_or("internal".into()).to_lowercase();
+                    if side != "internal" && side != "external" {
+                        return Err(format!("{name}: {SIDE_KEY} must be internal or external"));
+                    }
+                    if w >= b {
+                        return Err(format!("{name}: the frame web must be less than the frame spacing"));
+                    }
+                    frame = Some((b, w, d, side == "internal"));
+                }
+                (Some(_), _, _) => warnings.push(format!("{name}: frames need {WEB_KEY} and {DEPTH_KEY}; the frames are taken as heavy \
+                                                          supports (L_c = {FRAME_KEY})")),
+            }
+            let lc = match mm(props, LC_KEY, name)? {
+                Some(x) => x,
+                None => if frame.is_none() && spacing.is_some() { bay } else { length },
+            };
             Housing { name: name.into(), kind: kind.into(), radius: r, wall: wall.unwrap(), length, bay, edge: "clamped".into(),
-                      material: mat, measured }
+                      material: mat, measured, frame, compartment: lc }
         }
         "sphere" => {
             let r = (ext[0] + ext[1] + ext[2]) / 6.0;
@@ -151,7 +183,7 @@ pub fn from_body(name: &str, kind: &str, lo: [f64; 3], hi: [f64; 3], volume: f64
             }
             measured.push("radius".into());
             Housing { name: name.into(), kind: kind.into(), radius: r, wall: wall.unwrap(), length: 0.0, bay: 0.0, edge: "clamped".into(),
-                      material: mat, measured }
+                      material: mat, measured, frame: None, compartment: 0.0 }
         }
         "plate" => {
             let r = (ext[1] + ext[2]) / 4.0;
@@ -164,7 +196,8 @@ pub fn from_body(name: &str, kind: &str, lo: [f64; 3], hi: [f64; 3], volume: f64
             if edge != "clamped" && edge != "simple" {
                 return Err(format!("{name}: {EDGE_KEY} must be clamped or simple"));
             }
-            Housing { name: name.into(), kind: kind.into(), radius: r, wall: wall.unwrap(), length: 0.0, bay: 0.0, edge, material: mat, measured }
+            Housing { name: name.into(), kind: kind.into(), radius: r, wall: wall.unwrap(), length: 0.0, bay: 0.0, edge, material: mat, measured,
+                      frame: None, compartment: 0.0 }
         }
         _ => return Err(format!("{name}: {HOUSING_KEY} must be one of {}", KINDS.join(", "))),
     };
@@ -248,35 +281,188 @@ fn depth_json(d: Option<f64>) -> Value {
     d.map(|x| json!(x)).unwrap_or(Value::Null)
 }
 
-pub fn check(h: &Housing, w: &Water, depth: f64, safety: f64, knockdown: f64) -> Result<Value, String> {
+// -- ABS 2025 Section 6 ---------------------------------------------------------------------------
+
+/// 6/8.7: (θ, N, G, H).
+pub fn shell_parameters(r: f64, t: f64, length: f64, nu: f64) -> (f64, f64, f64, f64) {
+    let m = length / (r * t).sqrt();
+    let th = (3.0 * (1.0 - nu * nu)).powf(0.25) * m;
+    let q = th / 2.0;
+    if q > 30.0 {
+        return (th, 1.0, 0.0, 1.0);
+    }
+    let den = (2.0 * q).sinh() + (2.0 * q).sin();
+    (th, ((2.0 * q).cosh() - (2.0 * q).cos()) / den,
+     2.0 * (q.sinh() * q.cos() + q.cosh() * q.sin()) / den,
+     ((2.0 * q).sinh() - (2.0 * q).sin()) / den)
+}
+
+pub struct FrameSection {
+    pub a_s: f64,
+    pub rs: f64,
+    pub rf: f64,
+    pub zbar: f64,
+    pub iz: f64,
+    pub le: f64,
+    pub i: f64,
+    pub c: f64,
+    pub a: f64,
+}
+
+pub fn frame_section(h: &Housing) -> Option<FrameSection> {
+    let (ls, tw, hd, internal) = h.frame?;
+    let (r, t) = (h.mean_radius(), h.wall);
+    let a_s = tw * hd;
+    let sgn = if internal { -1.0 } else { 1.0 };
+    let d = t / 2.0 + hd / 2.0;
+    let le = (1.5 * (r * t).sqrt()).min(0.75 * ls);
+    let a_sh = le * t;
+    let yc = a_s * d / (a_s + a_sh);
+    let i = le * t.powi(3) / 12.0 + a_sh * yc * yc + tw * hd.powi(3) / 12.0 + a_s * (d - yc).powi(2);
+    let rs = r + sgn * d;
+    Some(FrameSection { a_s, rs, rf: r + sgn * (t / 2.0 + hd), zbar: hd / 2.0, iz: hd * tw.powi(3) / 12.0, le, i,
+                        c: d + hd / 2.0 - yc, a: if internal { a_s * r / rs } else { a_s * (r / rs).powi(2) } })
+}
+
+fn pc(pm: f64, py: f64) -> f64 {
+    let k = pm / py;
+    if k <= 1.0 { pm / 2.0 } else if k <= 3.0 { py * (1.0 - py / (2.0 * pm)) } else { 5.0 / 6.0 * py }
+}
+
+fn pm_of(e: f64, nu: f64, r: f64, t: f64, l: f64) -> f64 {
+    2.42 * e * (t / (2.0 * r)).powf(2.5) / ((1.0 - nu * nu).powf(0.75) * (l / (2.0 * r) - 0.45 * (t / (2.0 * r)).sqrt()))
+}
+
+/// 6/9.13: (P_n, n).
+pub fn overall_buckling(h: &Housing, i_comb: f64) -> (f64, u32) {
+    let (m, r, t) = (&h.material, h.mean_radius(), h.wall);
+    let lam = std::f64::consts::PI * r / h.compartment;
+    let l = h.frame.map(|f| f.0).unwrap_or(h.bay);
+    let mut best = (f64::INFINITY, 2);
+    for n in 2..=30u32 {
+        let nf = n as f64;
+        let a2 = nf * nf - 1.0;
+        let a1 = lam.powi(4) / ((a2 + lam * lam / 2.0) * (nf * nf + lam * lam).powi(2));
+        let pn = m.e_pa * t / r * a1 + m.e_pa * i_comb * a2 / (l * r.powi(3));
+        if pn < best.0 {
+            best = (pn, n);
+        }
+    }
+    best
+}
+
+fn solve_pt(sy: f64, pyf: f64, k: f64, pn: f64) -> f64 {
+    let (mut lo, mut hi) = (0.0, pyf.min(pn) * (1.0 - 1e-12));
+    for _ in 0..200 {
+        let mid = 0.5 * (lo + hi);
+        if mid * sy / pyf + k * mid / (pn - mid) < sy { lo = mid } else { hi = mid }
+    }
+    0.5 * (lo + hi)
+}
+
+fn mode(name: &str, clause: &str, limit: f64, eta: f64, extra: Value) -> Value {
+    let mut v = json!({"mode": name, "clause": clause, "limit": limit, "eta": eta});
+    if let (Some(a), Some(b)) = (v.as_object_mut(), extra.as_object()) {
+        for (k, x) in b {
+            a.insert(k.clone(), x.clone());
+        }
+    }
+    v
+}
+
+pub fn abs_cylinder(h: &Housing, p_design: f64) -> (Vec<Value>, Vec<Value>) {
+    let (m, r, t) = (&h.material, h.mean_radius(), h.wall);
+    let (sy, e, nu) = (m.yield_pa, m.e_pa, m.nu);
+    let mut modes = vec![];
+    let mut reqs = vec![];
+    let Some(fs) = frame_section(h) else {
+        let l = h.compartment;
+        let pm = pm_of(e, nu, r, t, l);
+        let py = sy * t / r;
+        modes.push(mode("inter-stiffener, unstiffened (P_c)", "6/9.7", pc(pm, py), 0.80, json!({"Pm": pm, "Py": py, "F": 0.0, "L": l})));
+        return (modes, reqs);
+    };
+    let (ls, tw, hd, _) = h.frame.unwrap();
+    let l = ls;
+    let (th, n_, g, hh) = shell_parameters(r, t, l, nu);
+    let den = fs.a + tw * t + 2.0 * n_ * t * l / th;
+    let ff = fs.a * (1.0 - nu / 2.0) * g / den;
+    let gamma = fs.a * (1.0 - nu / 2.0) / den;
+    let pm = pm_of(e, nu, r, t, l);
+    let py = sy * t / r / (1.0 - ff);
+    modes.push(mode("inter-stiffener (P_c)", "6/9.5.1", pc(pm, py), 0.80, json!({"Pm": pm, "Py": py, "F": ff, "L": l})));
+    let pl = 2.0 * sy * t / r / (1.0 + (12.0 / (1.0 - nu * nu)).sqrt() * gamma * hh);
+    modes.push(mode("longitudinal yield at frames (P_l)", "6/9.5.2", pl, 0.67, json!({"gamma": gamma})));
+    let (pn, n) = overall_buckling(h, fs.i);
+    modes.push(mode(&format!("overall buckling, n = {n} (P_n)"), "6/9.13", pn, 0.50, json!({"n": n, "Lc": h.compartment})));
+    let pyf = sy * t * fs.rf / (r * r * (1.0 - nu / 2.0 - gamma));
+    let nf = n as f64;
+    let k = e * fs.c * 0.005 * r * (nf * nf - 1.0) / (r * r);
+    let pt = if pyf > 0.0 { solve_pt(sy, pyf, k, pn) } else { 0.0 };
+    modes.push(mode("frame stress (P_t)", "6/9.15.1(a)", pt, 0.50, json!({"Pyf": pyf})));
+    let sig_t = e * fs.iz / (fs.a_s * r * fs.zbar);
+    reqs.push(json!({"check": "frame tripping σ_T > σy", "clause": "6/9.15.1(b)", "value": sig_t, "limit": sy, "ok": sig_t > sy}));
+    let slender = hd / tw;
+    let lim = 0.3 * (e / sy).sqrt();
+    reqs.push(json!({"check": "flat bar h/t_w ≤ 0.3√(E/σy)", "clause": "6/9.15.1(c)", "value": slender, "limit": lim, "ok": slender <= lim}));
+    let i_req = p_design * 2.0 * h.radius * ls * fs.rs * fs.rs / (6.0 * e * 0.5);
+    reqs.push(json!({"check": "frame inertia I ≥ P D_o L_s R_s²/(6Eη)", "clause": "6/9.15.1(d)", "value": fs.i, "limit": i_req,
+                     "ok": fs.i >= i_req}));
+    (modes, reqs)
+}
+
+pub fn abs_sphere(h: &Housing) -> (Vec<Value>, Vec<Value>) {
+    let m = &h.material;
+    let (ro, t) = (h.radius, h.wall);
+    let pys = 2.0 * m.yield_pa * t / ro;
+    let pes = 2.0 / (3.0 * (1.0 - m.nu * m.nu)).sqrt() * m.e_pa * (t / ro).powi(2);
+    let k = pes / pys;
+    let pcs = pys * if k > 1.0 { 0.7391 / (1.0 + (pys / (0.3 * pes)).powi(2)).sqrt() } else { 0.2124 * k };
+    let d = 2.0 * h.mean_radius();
+    let reqs = vec![json!({"check": "0.0002 D ≤ t ≤ 0.16 D", "clause": "6/11.11", "value": t / d, "limit": 0.16,
+                           "ok": 0.0002 * d <= t && t <= 0.16 * d})];
+    (vec![mode("sphere limit (P_cs)", "6/11.3", pcs, 0.67, json!({"Pys": pys, "Pes": pes}))], reqs)
+}
+
+pub fn check(h: &Housing, w: &Water, depth: f64, safety: f64) -> Result<Value, String> {
     if safety < 1.0 {
         return Err("the safety factor must be 1 or more".into());
     }
-    let mut modes: Vec<(String, f64)> = vec![];
-    match h.kind.as_str() {
+    let p = w.at_depth(depth).0;
+    let (mut modes, reqs, basis) = match h.kind.as_str() {
         "cylinder" => {
-            modes.push(("shell yield (hoop stress)".into(), cylinder_yield(h)));
-            modes.push(("buckling between frames (Windenburg-Trilling)".into(), cylinder_bay_buckling(h)));
+            let (a, b) = abs_cylinder(h, p);
+            (a, b, "ABS 2025 6/9".to_string())
         }
         "sphere" => {
-            modes.push(("shell yield".into(), sphere_yield(h)));
-            modes.push((format!("buckling (Zoelly × {knockdown})"), sphere_buckling(h) * knockdown));
+            let (a, b) = abs_sphere(h);
+            (a, b, "ABS 2025 6/11".to_string())
         }
-        _ => modes.push((format!("plate yield ({} edge)", h.edge), plate_yield(h))),
+        _ => (vec![mode(&format!("plate yield ({} edge)", h.edge), "Timoshenko, Roark", plate_yield(h), 1.0 / safety, json!({}))],
+              vec![], format!("plate formula, safety factor {safety} (not in ABS Section 6)")),
+    };
+    for x in modes.iter_mut() {
+        let a = x["limit"].as_f64().unwrap_or(0.0) * x["eta"].as_f64().unwrap_or(0.0);
+        x["allowable"] = json!(a);
+        x["allowable_depth"] = depth_json(depth_for(w, a));
     }
-    let (gov, p_min) = modes.iter().cloned().fold(("".to_string(), f64::INFINITY), |a, b| if b.1 < a.1 { b } else { a });
-    let p_allow = p_min / safety;
-    let p = w.at_depth(depth).0;
+    let gov = modes.iter().min_by(|a, b| a["allowable"].as_f64().unwrap().partial_cmp(&b["allowable"].as_f64().unwrap()).unwrap())
+        .cloned().unwrap();
+    let p_all = gov["allowable"].as_f64().unwrap();
     let m = &h.material;
+    let mut hj = json!({"name": h.name, "kind": h.kind, "radius": h.radius, "wall": h.wall, "length": h.length, "bay": h.bay,
+                        "edge": h.edge, "mean_radius": h.mean_radius(), "measured": h.measured, "compartment": h.compartment,
+                        "frame": h.frame.map(|f| json!({"spacing": f.0, "web": f.1, "depth": f.2, "side": if f.3 { "internal" } else { "external" }})),
+                        "material": {"name": m.name, "yield_pa": m.yield_pa, "e_pa": m.e_pa, "nu": m.nu}});
+    if let Some(fs) = frame_section(h) {
+        hj["frame_section"] = json!({"As": fs.a_s, "Rs": fs.rs, "Rf": fs.rf, "zbar": fs.zbar, "Iz": fs.iz, "Le": fs.le, "I": fs.i,
+                                     "c": fs.c, "A": fs.a});
+    }
+    let ok = p <= p_all && reqs.iter().all(|r| r["ok"].as_bool().unwrap_or(false));
     Ok(json!({
-        "name": h.name, "kind": h.kind,
-        "housing": {"name": h.name, "kind": h.kind, "radius": h.radius, "wall": h.wall, "length": h.length, "bay": h.bay,
-                    "edge": h.edge, "mean_radius": h.mean_radius(), "measured": h.measured,
-                    "material": {"name": m.name, "yield_pa": m.yield_pa, "e_pa": m.e_pa, "nu": m.nu}},
-        "modes": modes.iter().map(|(n, v)| json!({"mode": n, "pressure": v, "depth": depth_json(depth_for(w, *v))})).collect::<Vec<_>>(),
-        "governing": gov, "collapse": p_min, "safety": safety, "allowable": p_allow,
-        "allowable_depth": depth_json(depth_for(w, p_allow)), "depth": depth, "pressure": p,
-        "margin": if p > 0.0 { json!(p_allow / p - 1.0) } else { Value::Null }, "ok": p <= p_allow,
+        "name": h.name, "kind": h.kind, "basis": basis, "housing": hj, "modes": modes, "requirements": reqs,
+        "governing": gov["mode"], "allowable": p_all, "allowable_depth": depth_json(depth_for(w, p_all)),
+        "depth": depth, "pressure": p, "margin": if p > 0.0 { json!(p_all / p - 1.0) } else { Value::Null }, "ok": ok,
     }))
 }
 
@@ -291,7 +477,11 @@ mod tests {
     #[test]
     fn cylinder_by_hand() {
         let h = Housing { name: "t".into(), kind: "cylinder".into(), radius: 0.05, wall: 0.005, length: 0.3, bay: 0.3,
-                          edge: "clamped".into(), material: al(), measured: vec![] };
+                          edge: "clamped".into(), material: al(), measured: vec![], frame: None, compartment: 0.3 };
+        let (m, _) = abs_cylinder(&h, 1e6);
+        let pm = 2.42 * 68.9e9 * (0.005f64 / 0.095).powf(2.5) / ((1.0 - 0.33f64 * 0.33).powf(0.75) * (0.3 / 0.095 - 0.45 * (0.005f64 / 0.095).sqrt()));
+        let py = 276e6 * 0.005 / 0.0475;
+        assert!((m[0]["limit"].as_f64().unwrap() / (py * (1.0 - py / (2.0 * pm))) - 1.0).abs() < 1e-12);
         let d: f64 = 0.095;
         let pc = 2.42 * 68.9e9 * (0.005 / d).powf(2.5) / ((1.0 - 0.33f64 * 0.33).powf(0.75) * (0.3 / d - 0.45 * (0.005 / d).sqrt()));
         assert!((cylinder_bay_buckling(&h) / pc - 1.0).abs() < 1e-12);
@@ -309,7 +499,7 @@ mod tests {
         let a = 2.0 * pi * l * (ro + ri) + 2.0 * pi * (ro * ro - ri * ri);
         let (h, w) = from_body("t", "cylinder", [0.0, -ro, -ro], [l, ro, ro], v, a,
                                &json!({"subshape.material": "al6061-t6"})).unwrap();
-        assert!((h.wall - 0.004).abs() < 1e-12 && w.is_empty());
+        assert!((h.wall - 0.004).abs() < 1e-12 && w.is_empty() && h.frame.is_none());
         assert_eq!(h.bay, l);
     }
 }

@@ -1,4 +1,4 @@
-"""S6: the plugin entry housing against the Python package."""
+"""S6: the plugin entry housing (ABS 2025 Section 6) against the Python package."""
 
 from __future__ import annotations
 
@@ -24,7 +24,8 @@ def entry(cad, which, **params):
 
 def test_housing_matches_python(cad):
     component(cad, "Shell", {"subshape.role": "envelope", "subshape.housing": "cylinder", "subshape.wall_mm": "4",
-                             "subshape.material": "al6061-t6", "subshape.frame_spacing_mm": "150"},
+                             "subshape.material": "al6061-t6", "subshape.frame_spacing_mm": "75",
+                             "subshape.frame_web_mm": "5", "subshape.frame_depth_mm": "8", "subshape.frame_side": "internal"},
               lambda c: c.box("Can", 300, 100, 100, [0, -50, -50]))
     component(cad, "Cap", {"subshape.role": "solid", "subshape.housing": "plate", "subshape.material": "custom",
                            "subshape.yield_mpa": "240", "subshape.e_gpa": "70", "subshape.nu": "0.33", "subshape.edge": "simple"},
@@ -34,7 +35,11 @@ def test_housing_matches_python(cad):
     assert [h["name"] for h in r["housings"]] == [h["name"] for h in py["housings"]] == ["Can", "Lid"]
     for a, b in zip(r["housings"], py["housings"]):
         assert a["governing"] == b["governing"]
-        assert a["collapse"] == pytest.approx(b["collapse"], rel=1e-9)
+        assert a["allowable"] == pytest.approx(b["allowable"], rel=1e-9)
+        assert len(a["modes"]) == len(b["modes"])
+        for x, y in zip(a["modes"], b["modes"]):
+            assert x["clause"] == y["clause"] and x["limit"] == pytest.approx(y["limit"], rel=1e-9)
+        assert [q["ok"] for q in a["requirements"]] == [q["ok"] for q in b["requirements"]]
         assert a["allowable_depth"] == pytest.approx(b["allowable_depth"], rel=1e-4)
         assert a["ok"] == b["ok"]
         assert a["housing"]["wall"] == pytest.approx(b["housing"]["wall"], rel=1e-9)
