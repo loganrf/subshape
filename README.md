@@ -16,8 +16,10 @@ one SolidCraft version from each of the last 3 weeks, and at most 3 versions at 
 release has one plugin package for each version. See
 [docs/solidcraft-versions.md](docs/solidcraft-versions.md).
 
-**Status (16 Dec 2026): skeleton (phase S0c).** The plugin has one entry, **About Subshape**.
-The plan is in the "Subshape: specification" document: S1 submerged hydrostatics (net buoyancy,
+**Status (16 Dec 2026): phase S1, Python first.** The `subshape` command makes a Myring hull and
+fins, and gives the submerged hydrostatics and the buoyancy against depth
+([docs/hydrostatics.md](docs/hydrostatics.md)). The plugin has one entry, **About Subshape**. The
+plan is in the "Subshape: specification" document: S1 submerged hydrostatics (net buoyancy,
 B, G, BG, rest trim and heel, buoyancy against depth, Myring hull), S2 drag, speed and endurance
 (release 0.1.0 of the analyses), then the 6-DOF model export, open-frame ROVs, ballast and diving,
 and pressure housings.
