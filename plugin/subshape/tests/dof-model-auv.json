@@ -1,0 +1,6 @@
+{
+  "entry": "dof-model",
+  "design": "auv.sc",
+  "params": {"panels": 600, "write_files": false, "note": true},
+  "expect": {"reply": {"result": {"origin": "cb"}}}
+}

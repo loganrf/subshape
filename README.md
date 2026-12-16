@@ -19,11 +19,13 @@ release has one plugin package for each version. See
 **Status (16 Dec 2026): phase S2.** The `subshape` command makes a Myring hull and
 fins, and gives the submerged hydrostatics and the buoyancy against depth
 ([docs/hydrostatics.md](docs/hydrostatics.md)), and the drag, speed, endurance and range with
-thrusters and a battery ([docs/performance.md](docs/performance.md)). The plugin has the same
+thrusters and a battery ([docs/performance.md](docs/performance.md)), and the 6-DOF model in the
+Fossen form for a simulator ([docs/dof.md](docs/dof.md)). The plugin has the same
 analyses in the entries **Myring hull**, **Fins**, **Sub role**, **Water**, **Sub hydrostatics**,
-**Sub depth**, **Battery**, **Thruster**, **Sub drag** and **Sub performance**. The plan is in the "Subshape: specification" document: S1 submerged
-hydrostatics, S2 drag, speed and endurance (release 0.1.0 of the analyses), then the 6-DOF model
-export, open-frame ROVs, ballast and diving, and pressure housings.
+**Sub depth**, **Battery**, **Thruster**, **Sub drag**, **Sub performance** and **Sub 6-DOF model** (it writes JSON and YAML files to
+the folder that you approve for the plugin at install). The plan is in the "Subshape: specification" document: S1 submerged
+hydrostatics, S2 drag, speed and endurance (release 0.1.0 of the analyses), S3 the 6-DOF model (the one-phase
+OpenFOAM case comes after Shipshape 0.8.0), then open-frame ROVs, ballast and diving, and pressure housings.
 
 ## Layout
 

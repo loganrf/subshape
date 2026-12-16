@@ -39,3 +39,16 @@ C(ν) is not in the file: it follows from M_RB and M_A (Fossen 2011, eq. 3.57 an
   M_q|q| −8.7 kg·m² (−9.40), fin C_Lα formula 3.12. Prestero's X_u̇ (−0.93 kg) is for a
   spheroid of the same length and diameter; the panel method on the fuller Myring hull gives
   about −1.5 kg.
+
+## Plugin entry
+
+The entry **Sub 6-DOF model** (`dof-model`) makes the same model in SolidCraft. Fields: water and
+depth, reference speed, origin (`cb` or `cg`), the approximate number of hull panels (200 to 2000;
+the plugin keeps the solve inside the host time limit), the drag margin and a file name. It writes
+`NAME.json` and `NAME.yaml` to the folder grant `exports` (the folder that you approve when you
+install the plugin), keeps its settings in the design (`dof`), and shows a design note.
+
+The plugin meshes the hull bodies at a tolerance of D/100 and refines the panels to the panel
+size, as the Python package does. The plugin solves with GMRES; the Python package solves the full
+matrix. Added-mass terms agree within 3 %, and the other terms within 0.1 %
+(`tests/test_plugin_s3.py`).

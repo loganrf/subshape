@@ -41,8 +41,8 @@ def test_listing_values():
     assert w["min_app_version"] == hosts.load()[-1]["solidcraft"]
     assert [f for f in w["files"] if f["role"] == "package"] == [{"asset": f"subshape-{m['version']}.zip", "role": "package"}]
     assert w["files"][1] == {"path": "docs/img/workshop-cover.png", "role": "image"}
-    # The skeleton reads and writes no files (no files grant in plugin.json); the analyses add it.
-    assert not any(p.startswith("files:") for p in w["permissions"])
+    # The entry dof-model writes its files in the folder grant "exports" (S3b).
+    assert [p for p in w["permissions"] if p.startswith("files:")] == ["files:read", "files:write"]
     assert not any("net" in p for p in w["permissions"])
     assert m["updates"] == {"github": "loganrf/subshape"}
 

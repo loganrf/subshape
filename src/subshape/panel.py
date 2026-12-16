@@ -176,4 +176,5 @@ def refine(points, triangles, h: float, max_panels: int = 6000) -> tuple[np.ndar
 
 def panel_size(area: float, panels: int) -> float:
     """The edge length h that gives about ``panels`` panels of near-equal size on ``area``."""
-    return math.sqrt(4 * area / (math.sqrt(3) * panels)) * 1.15
+    # Longest-edge splits leave triangles smaller than h: the factor brings the count near ``panels``.
+    return math.sqrt(4 * area / (math.sqrt(3) * panels)) * 1.8

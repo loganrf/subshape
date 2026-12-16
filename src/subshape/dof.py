@@ -272,7 +272,6 @@ def dof_model(points, triangles, drag: DragModel, rb: RigidBody, volume: float, 
     for key in ("Y_ur", "N_ur", "Z_uq", "M_uq", "Y_uudr", "N_uudr", "Z_uuds", "M_uuds"):
         if key in coeff_fin:
             coef[key] = coeff_fin[key]
-    notes.append("mass items are point masses in M_RB")
     notes.append("C(nu) follows from M_RB and M_A (Fossen 2011, eq. 3.57 and 6.43)")
     return DofModel(origin, o.tolist(), rb.mass, volume, rb.mass * GRAVITY, rho * GRAVITY * volume, rg, rb_, M, ma,
                     dq, lift, {k_: float(v) for k_, v in coef.items()},
@@ -295,12 +294,13 @@ def _drag_total(drag: DragModel, speed: float, rho: float, nu: float) -> float:
 # -- from a design (SolidCraft) ---------------------------------------------------------------
 
 def hull_mesh(cad, design, names: Sequence[str]) -> tuple[np.ndarray, np.ndarray]:
-    """The mesh (ship frame, m) of the hull bodies, at a chord tolerance of 1/200 of their size."""
+    """The mesh (ship frame, m) of the hull bodies, at a chord tolerance of 1/100 of the hull
+    diameter (the facets set the accuracy; the length of the panels comes from :func:`panel.refine`)."""
     pts, tris = [], []
     for name in names:
         b = next(x for x in design.bodies if x.name == name)
-        size = max(np.asarray(b.hi) - np.asarray(b.lo)) * 1e3
-        r = cad.call("model.mesh", body=name, tolerance=max(size / 200, 0.05))
+        ext = (np.asarray(b.hi) - np.asarray(b.lo)) * 1e3
+        r = cad.call("model.mesh", body=name, tolerance=max(min(ext[1], ext[2]) / 100, 0.05))
         p = np.array([design.frame.to_ship(v) * 1e-3 for v in r["positions"]])
         t = np.asarray(r["triangles"], dtype=int) + sum(len(x) for x in pts)
         pts.append(p)
@@ -309,20 +309,24 @@ def hull_mesh(cad, design, names: Sequence[str]) -> tuple[np.ndarray, np.ndarray
 
 
 def rigid_body(cad, design) -> RigidBody:
-    """Mass, G and inertia of the design. Material bodies: their exact inertia; mass items: points."""
-    names = [m.name for m in design.masses if m.source.startswith("material")]
-    tensors = cad.inertia(names) if names else {}
-    parts, notes = [], []
+    """Mass, G and inertia of the design. Material bodies: their exact inertia (SolidCraft,
+    ``component.properties``); mass items, and bodies with no inertia: points."""
+    r = cad.call("component.properties", component=0, descendants=True)
+    tensors = {b["name"]: b for b in r.get("bodies", []) if b.get("inertia_g_mm2") is not None}
+    parts, points = [], 0
     for m in design.masses:
         own = None
-        if m.name in tensors:
-            mass_g, _, t = tensors[m.name]
+        b = tensors.get(m.name) if m.source.startswith("material") else None
+        if b is not None:
+            mass_g = float(b["mass_g"])
+            t = np.asarray(b["inertia_g_mm2"], dtype=float)
             own = design.frame.tensor_to_ship(t) * 1e-9 * (m.mass / (mass_g * 1e-3) if mass_g > 0 else 1.0)
+        else:
+            points += 1
         parts.append((m.mass, m.centre, own))
     rb = combine(parts)
-    if any(not m.source.startswith("material") for m in design.masses):
-        notes.append("mass items are point masses in M_RB")
-    rb.notes = notes
+    if points:
+        rb.notes = [f"{points} masses (mass items, or bodies with no inertia) are point masses in M_RB"]
     return rb
 
 
@@ -335,7 +339,8 @@ def from_design(cad, design, water, depth: float = 0.0, speed: float = 1.5, orig
     rho = water.density(depth)
     s = submerged(design.volumes, design.masses, rho)
     pts, tris = hull_mesh(cad, design, drag.hull.names)
-    m = dof_model(pts, tris, drag, rigid_body(cad, design), s.volume, s.centre_of_buoyancy, rho, speed,
+    rb = rigid_body(cad, design)
+    m = dof_model(pts, tris, drag, rb, s.volume, s.centre_of_buoyancy, rho, speed,
                   kinematic_viscosity(water, depth), origin, panels, design.axis_z)
-    m.notes = drag.warnings + design.warnings + m.notes
+    m.notes = drag.warnings + design.warnings + rb.notes + m.notes
     return m

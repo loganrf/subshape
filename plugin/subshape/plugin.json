@@ -21,6 +21,7 @@
       "component.list",
       "component.metadata",
       "component.metadata.set",
+      "component.properties",
       "construct.plane.offset",
       "drawing.create",
       "drawing.delete",
@@ -30,6 +31,7 @@
       "drawing.symbol.define",
       "drawing.symbol.place",
       "inspect.measure",
+      "model.mesh",
       "note.add",
       "note.list",
       "note.update",
@@ -709,7 +711,91 @@
             }
           }
         }
+      },
+      {
+        "name": "dof-model",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "title": "Sub 6-DOF model",
+          "x-solidcraft-icon": "icons/dof-model.svg",
+          "x-solidcraft-field-order": "declared",
+          "description": "Mass, added mass (panel method), damping and lift terms in the Fossen form, for a simulator. Writes JSON and YAML files to the exports folder.",
+          "properties": {
+            "water": {
+              "type": "string",
+              "title": "Water",
+              "enum": [
+                "design",
+                "fresh",
+                "seawater"
+              ],
+              "default": "design",
+              "description": "design: the water case of the entry Water (seawater if none)"
+            },
+            "depth": {
+              "type": "number",
+              "title": "Depth (m)",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 6500
+            },
+            "speed": {
+              "type": "number",
+              "title": "Reference speed for the linear terms (m/s)",
+              "default": 1.5,
+              "exclusiveMinimum": 0,
+              "maximum": 20
+            },
+            "origin": {
+              "type": "string",
+              "title": "Origin of the body frame",
+              "enum": [
+                "cb",
+                "cg"
+              ],
+              "default": "cb"
+            },
+            "panels": {
+              "type": "integer",
+              "title": "Hull panels (about)",
+              "default": 1000,
+              "minimum": 200,
+              "maximum": 2000
+            },
+            "margin_pct": {
+              "type": "number",
+              "title": "Drag margin (%; blank: the value of Sub drag)",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "name": {
+              "type": "string",
+              "title": "File name (no extension)",
+              "default": "subshape-dof"
+            },
+            "write_files": {
+              "type": "boolean",
+              "title": "Write the JSON and YAML files",
+              "default": true
+            },
+            "note": {
+              "type": "boolean",
+              "title": "Show a design note",
+              "default": true
+            }
+          }
+        }
       }
-    ]
+    ],
+    "permissions": {
+      "files": [
+        {
+          "name": "exports",
+          "read": true,
+          "write": true
+        }
+      ]
+    }
   }
 }

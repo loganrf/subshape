@@ -59,6 +59,8 @@ pub struct Fin {
     pub tc: f64,
     pub side: f64,
     pub plan: f64,
+    /// m, ship frame: the middle of its box.
+    pub centre: [f64; 3],
 }
 
 impl Fin {
@@ -136,7 +138,8 @@ impl DragModel {
             if !((0.01..=0.4).contains(&tc) && chord > 0.0) {
                 return Err(format!("{name}: fin t/c must be 0.01 to 0.4 and the chord above 0"));
             }
-            let mut f = Fin { name, area: n(&b["area"]), chord, tc, side: 0.0, plan: 0.0 };
+            let centre = [0, 1, 2].map(|k| (n(&b["lo"][k]) + n(&b["hi"][k])) / 2.0);
+            let mut f = Fin { name, area: n(&b["area"]), chord, tc, side: 0.0, plan: 0.0, centre };
             let dy = (n(&b["hi"][1]) - n(&b["lo"][1]) - tc * chord).max(0.0);
             let dz = (n(&b["hi"][2]) - n(&b["lo"][2]) - tc * chord).max(0.0);
             let span = if dy.hypot(dz) > 0.0 { dy.hypot(dz) } else { 1.0 };
