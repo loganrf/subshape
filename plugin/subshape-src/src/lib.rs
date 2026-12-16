@@ -12,7 +12,8 @@
 //! - `sub-depth`: net buoyancy, heel and trim against depth (UW-20 to UW-24);
 //! - `battery`, `thruster`: the battery and the thrusters of the design, kept in storage (S2);
 //! - `sub-drag`: drag against speed, sway and heave drag (UW-30 to UW-34);
-//! - `sub-performance`: speed, power, endurance and range (UW-40 to UW-45).
+//! - `sub-performance`: speed, power, endurance and range (UW-40 to UW-45);
+//! - `dof-model`: the 6-DOF model in the Fossen form, as JSON and YAML files (UW-60 to UW-64).
 //!
 //! `sub-hydro`, `sub-depth` and `sub-performance` also make a drawing each (`sheets`).
 //!
@@ -22,9 +23,11 @@ pub use marinekit_host::{craft, exports};
 pub use marinekit_host::{frame, host, invalid, note, units};
 
 pub mod design;
+pub mod dof;
 pub mod drag;
 pub mod hull;
 pub mod hydro;
+pub mod panel;
 pub mod perf;
 pub mod sheets;
 pub mod water;
@@ -44,6 +47,9 @@ pub const HYDRO: &str = "Subshape: submerged state";
 pub const DEPTH: &str = "Subshape: buoyancy against depth";
 pub const DRAG: &str = "Subshape: drag";
 pub const PERF: &str = "Subshape: speed and endurance";
+pub const DOF: &str = "Subshape: 6-DOF model";
+/// The folder grant of the manifest for the exported files.
+pub const GRANT: &str = "exports";
 
 struct Plugin;
 
@@ -62,6 +68,7 @@ impl Guest for Plugin {
             "thruster" => thruster_entry(&p)?,
             "sub-drag" => sub_drag(&p)?,
             "sub-performance" => sub_performance(&p)?,
+            "dof-model" => dof_model(&p)?,
             _ => return Err(invalid("entry", format!("no entry `{entry}`"))),
         };
         Ok(result.to_string())
@@ -540,6 +547,118 @@ fn sub_performance(p: &Value) -> Result<Value, PluginError> {
         out["drawing"] = sheets::performance(&out)?;
     }
     Ok(out)
+}
+
+// -- S3: 6-DOF model ------------------------------------------------------------------------------
+
+type M3 = [[f64; 3]; 3];
+
+fn m3(v: &Value) -> Option<M3> {
+    let r = |i: usize| -> Option<[f64; 3]> {
+        let row = v.get(i)?;
+        Some([row.get(0)?.as_f64()?, row.get(1)?.as_f64()?, row.get(2)?.as_f64()?])
+    };
+    Some([r(0)?, r(1)?, r(2)?])
+}
+
+/// The rigid body of the design: material bodies with their exact inertia, the rest as points.
+fn rigid_body(d: &design::Design) -> Result<(dof::RigidBody, usize), PluginError> {
+    let r = call("component.properties", json!({"component": 0, "descendants": true}))?;
+    let mut tensors = std::collections::BTreeMap::new();
+    for b in r["bodies"].as_array().into_iter().flatten() {
+        if let (Some(name), Some(t)) = (b["name"].as_str(), m3(&b["inertia_g_mm2"])) {
+            tensors.entry(name.to_string()).or_insert((b["mass_g"].as_f64().unwrap_or(0.0), t));
+        }
+    }
+    let mut parts = vec![];
+    let mut points = 0;
+    for m in &d.masses {
+        let own = match tensors.get(&m.name).filter(|_| m.source.starts_with("material")) {
+            Some((mass_g, t)) => {
+                let s = d.frame.tensor_to_ship(*t);
+                let k = 1e-9 * if *mass_g > 0.0 { m.mass / (mass_g * 1e-3) } else { 1.0 };
+                Some(s.map(|row| row.map(|v| v * k)))
+            }
+            None => {
+                points += 1;
+                None
+            }
+        };
+        parts.push((m.mass, m.centre, own));
+    }
+    Ok((dof::combine(&parts).map_err(|e| invalid("design", e))?, points))
+}
+
+fn dof_model(p: &Value) -> Result<Value, PluginError> {
+    let w = pick_water(s(p, "water", "design"))?;
+    let depth = depth_of(p)?;
+    let speed = f(p, "speed", 1.5)?;
+    if !(speed > 0.0 && speed <= 20.0) {
+        return Err(invalid("speed", "the reference speed must be above 0 and not above 20 m/s"));
+    }
+    let panels = f(p, "panels", 1000.0)?.round();
+    if !(200.0..=2000.0).contains(&panels) {
+        return Err(invalid("panels", "give 200 to 2000 panels"));
+    }
+    let origin = s(p, "origin", "cb");
+    let d = design::read(None)?;
+    let m = drag_model(p, &d)?;
+    let (rho, nu) = drag::nu(&w, depth);
+    let sm = hydro::submerged(&d.volumes, &d.masses, rho, (0.0, 2.0), 400.0).map_err(|e| invalid("design", e))?;
+    let (rb, points) = rigid_body(&d)?;
+    let tol = (m.hull.diameter * 1e3 / 100.0).max(0.05);
+    let mut hull = vec![];
+    for name in &m.hull.names {
+        let mesh = marinekit_host::mesh::read(name, tol)?;
+        let v: Vec<[f64; 3]> = mesh.p.iter().map(|q| d.frame.to_ship(*q).map(|x| x * 1e-3)).collect();
+        hull.extend(mesh.t.iter().map(|t| [v[t[0] as usize], v[t[1] as usize], v[t[2] as usize]]));
+    }
+    let inputs = dof::Inputs { hull, drag: &m, rb: &rb, volume: sm.volume, cb: sm.b, rho, nu, speed, origin,
+                               panels: panels as usize, axis_z: d.axis_z() };
+    let mut out = dof::model(&inputs).map_err(|e| invalid("design", e))?;
+    let mut notes: Vec<Value> = d.warnings.iter().chain(m.warnings.iter()).map(|x| json!(x)).collect();
+    if points > 0 {
+        notes.push(json!(format!("{points} masses (mass items, or bodies with no inertia) are point masses in M_RB")));
+    }
+    notes.extend(out["notes"].as_array().cloned().unwrap_or_default());
+    out["notes"] = json!(notes);
+    let stem = s(p, "name", "subshape-dof").trim().to_string();
+    if stem.is_empty() || stem.len() > 64 || !stem.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err(invalid("name", "use at most 64 letters, digits, - and _ for the file name"));
+    }
+    let mut files = vec![];
+    if p["write_files"].as_bool().unwrap_or(true) {
+        let js = serde_json::to_string_pretty(&out).map_err(|e| invalid("dof", e))?;
+        craft::plugin::files::write_file(GRANT, &format!("{stem}.json"), js.as_bytes())?;
+        craft::plugin::files::write_file(GRANT, &format!("{stem}.yaml"), (dof::to_yaml(&out, 0) + "\n").as_bytes())?;
+        files = vec![format!("{stem}.json"), format!("{stem}.yaml")];
+    }
+    store("dof", json!({"speed": speed, "origin": origin, "panels": panels}))?;
+    if p["note"].as_bool().unwrap_or(true) {
+        let c = &out["coefficients"];
+        let g = |k: &str| c[k].as_f64().unwrap_or(f64::NAN);
+        let mut t = format!("{DOF}\nBody frame (x fwd, y stbd, z down), origin {origin}; {} hull panels\n\
+                             Mass {:.3} kg, W {:.2} N, B {:.2} N\n\
+                             Added mass: X_udot {:.3} kg, Y_vdot {:.3} kg, Z_wdot {:.3} kg, M_qdot {:.4} kg·m², N_rdot {:.4} kg·m²\n\
+                             Quadratic damping: X_uu {:.3}, Y_vv {:.2}, Z_ww {:.2} kg/m; M_qq {:.3}, N_rr {:.3} kg·m²\n\
+                             Lift: Y_uv {:.2}, Z_uw {:.2} kg/m; Y_uudr {:.2}, Z_uuds {:.2} kg/m\n",
+                            out["hull"]["panels"], rb.mass, g_num(&out["W"]), g_num(&out["B"]), g("X_udot"), g("Y_vdot"),
+                            g("Z_wdot"), g("M_qdot"), g("N_rdot"), g("X_uu"), g("Y_vv"), g("Z_ww"), g("M_qq"), g("N_rr"),
+                            g("Y_uv"), g("Z_uw"), g("Y_uudr"), g("Z_uuds"));
+        if !files.is_empty() {
+            t.push_str(&format!("Files (folder exports): {}\n", files.join(", ")));
+        }
+        for wn in notes.iter().take(4) {
+            t.push_str(&format!("Note: {}\n", wn.as_str().unwrap_or("")));
+        }
+        note::show(DOF, &t, d.model_lo, d.model_hi)?;
+    }
+    out["files"] = json!(files);
+    Ok(out)
+}
+
+fn g_num(v: &Value) -> f64 {
+    v.as_f64().unwrap_or(f64::NAN)
 }
 
 #[cfg(test)]

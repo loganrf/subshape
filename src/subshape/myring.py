@@ -261,3 +261,32 @@ def make_fins(cad: Cad, fins: Fins, hull_body: str = "Hull", radius_at_x=None, n
             "subshape.fin_chord_mm": f"{(fins.root_chord + fins.tip_chord) / 2:g}"})
     return {"bodies": bodies, "component": component, "folder": folder, "root_z_mm": z0, "tip_z_mm": z1,
             **fins.planform()}
+
+
+def revolution_mesh(hull: "Myring", n_x: int = 60, n_phi: int = 32) -> tuple[np.ndarray, np.ndarray]:
+    """A closed triangle mesh (m, ship frame: x from the aft end, axis on y = z = 0) of the hull,
+    with more rings at the ends (cosine spacing). For tests and for the panel method."""
+    s = hull.length * (1 - np.cos(np.linspace(0, math.pi, n_x + 1))) / 2
+    r = hull.radius(s)
+    x = (hull.length - s) * 1e-3          # s from the nose; x from the aft end
+    pts = [[x[0], 0.0, 0.0]]
+    for i in range(1, n_x):
+        for k in range(n_phi):
+            p = 2 * math.pi * k / n_phi
+            pts.append([x[i], r[i] * 1e-3 * math.cos(p), r[i] * 1e-3 * math.sin(p)])
+    pts.append([x[-1], 0.0, 0.0])
+    ring = lambda i, k: 1 + (i - 1) * n_phi + k % n_phi
+    tris = [[0, ring(1, k + 1), ring(1, k)] for k in range(n_phi)]
+    for i in range(1, n_x - 1):
+        for k in range(n_phi):
+            a, b, c, d = ring(i, k), ring(i, k + 1), ring(i + 1, k), ring(i + 1, k + 1)
+            tris += [[a, b, d], [a, d, c]]
+    last = len(pts) - 1
+    tris += [[last, ring(n_x - 1, k), ring(n_x - 1, k + 1)] for k in range(n_phi)]
+    pts, tris = np.array(pts), np.array(tris)
+    from .panel import geometry
+
+    _, c, nrm, ar = geometry(pts, tris)
+    if np.sum(np.einsum("ij,ij->i", c, nrm) * ar) < 0:
+        tris = tris[:, ::-1]
+    return pts, tris

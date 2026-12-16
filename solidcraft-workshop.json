@@ -20,10 +20,13 @@
     "hydrostatics"
   ],
   "permissions": [
+    "files:read",
+    "files:write",
     "commands:component",
     "commands:construct",
     "commands:drawing",
     "commands:inspect",
+    "commands:model",
     "commands:note",
     "commands:parameters",
     "commands:sketch",

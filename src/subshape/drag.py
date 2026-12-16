@@ -109,6 +109,7 @@ class Fin:
     tc: float
     side: float = 0.0    # m², projected on the side view (x-z)
     plan: float = 0.0    # m², projected on the plan view (x-y)
+    centre: list = field(default_factory=list)   # m, ship frame: the middle of its box
 
     @property
     def planform(self) -> float:
@@ -196,7 +197,7 @@ class DragModel:
             chord = (b["hi"][0] - b["lo"][0]) if chord is None else chord * 1e-3
             if not (0.01 <= tc <= 0.4 and chord > 0):
                 raise ValueError(f"{b['name']}: fin t/c must be 0.01 to 0.4 and the chord above 0")
-            f = Fin(b["name"], b["area"], chord, tc)
+            f = Fin(b["name"], b["area"], chord, tc, centre=[(b["lo"][k] + b["hi"][k]) / 2 for k in range(3)])
             dy = max(b["hi"][1] - b["lo"][1] - tc * chord, 0.0)
             dz = max(b["hi"][2] - b["lo"][2] - tc * chord, 0.0)
             span = math.hypot(dy, dz) or 1.0
