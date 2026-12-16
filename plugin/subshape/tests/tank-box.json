@@ -1,0 +1,6 @@
+{
+  "entry": "tank",
+  "design": "box-sub.sc",
+  "params": {"name": "Trim mid", "kind": "trim", "box_x_from_m": 2.6, "box_x_to_m": 2.9, "box_y_from_m": -0.2, "box_y_to_m": 0.2, "box_z_from_m": 0.1, "box_z_to_m": 0.3},
+  "expect": {"reply": {"result": {"saved": "tank Trim mid", "tanks": 5}}}
+}

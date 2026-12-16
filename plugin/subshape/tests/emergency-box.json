@@ -1,0 +1,6 @@
+{
+  "entry": "emergency",
+  "design": "box-sub.sc",
+  "params": {"water": "seawater", "condition": "Light", "criteria": "abs-auv"},
+  "expect": {"reply": {"result": {"condition": "Light", "criteria": {"name": "ABS UWVS 2025, AUV and HAUV (19/19, 19/21)"}}}}
+}

@@ -1,0 +1,6 @@
+{
+  "entry": "equilibrium-polygon",
+  "design": "box-sub.sc",
+  "params": {"water": "seawater", "x_ref_m": 2.0},
+  "expect": {"reply": {"result": {"polygon": {"x_ref": 2.0}}}}
+}

@@ -1,0 +1,6 @@
+{
+  "entry": "diving",
+  "design": "box-sub.sc",
+  "params": {"water": "seawater", "condition": "Light", "steps": 2, "roll_deg": 10},
+  "expect": {"reply": {"result": {"name": "Light"}}}
+}

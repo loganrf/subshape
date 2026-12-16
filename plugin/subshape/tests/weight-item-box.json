@@ -1,0 +1,6 @@
+{
+  "entry": "weight-item",
+  "design": "box-sub.sc",
+  "params": {"name": "Sonar", "mass_kg": 12.5, "x_m": 3.5, "y_m": 0, "z_m": 0.2},
+  "expect": {"reply": {"result": {"saved": "item Sonar", "items": 3}}}
+}

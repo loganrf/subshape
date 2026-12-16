@@ -16,7 +16,10 @@
 //! - `thrust-allocation`: the thrust allocation matrix, the force in each direction and the speeds (UW-44, UW-88);
 //! - `housing`: pressure housing checks, classical formulas (UW-80 to UW-84);
 //! - `tether`: the tether drag and the current that the craft holds (UW-35);
-//! - `dof-model`: the 6-DOF model in the Fossen form, as JSON and YAML files (UW-60 to UW-64).
+//! - `dof-model`: the 6-DOF model in the Fossen form, as JSON and YAML files (UW-60 to UW-64);
+//! - `weight-item`, `tank`, `condition`, `compartment`, `hatch`: the loading data (UW-70), kept in
+//!   the design as the marinekit loading document;
+//! - `equilibrium-polygon`, `diving`, `emergency`: ballast, diving and emergency (UW-71 to UW-76).
 //!
 //! `sub-hydro`, `sub-depth` and `sub-performance` also make a drawing each (`sheets`).
 //!
@@ -26,6 +29,7 @@ pub use marinekit_host::{craft, exports};
 pub use marinekit_host::{frame, host, invalid, note, units};
 
 pub mod alloc;
+pub mod ballast;
 pub mod design;
 pub mod dof;
 pub mod drag;
@@ -42,7 +46,7 @@ use craft::plugin::types::PluginError;
 use exports::craft::plugin::entry::Guest;
 use serde_json::{Value, json};
 
-use crate::host::call;
+use crate::host::{call, num};
 use crate::water::Water;
 
 /// The first words of the note of `about`.
@@ -56,6 +60,9 @@ pub const DOF: &str = "Subshape: 6-DOF model";
 pub const ALLOC: &str = "Subshape: thrust allocation";
 pub const TETHER: &str = "Subshape: tether";
 pub const HOUSING: &str = "Subshape: pressure housings";
+pub const POLYGON: &str = "Subshape: equilibrium polygon";
+pub const DIVING: &str = "Subshape: diving";
+pub const EMERGENCY: &str = "Subshape: emergency";
 /// The folder grant of the manifest for the exported files.
 pub const GRANT: &str = "exports";
 
@@ -80,6 +87,14 @@ impl Guest for Plugin {
             "thrust-allocation" => thrust_allocation(&p)?,
             "tether" => tether_entry(&p)?,
             "housing" => housing_entry(&p)?,
+            "weight-item" => weight_item(&p)?,
+            "tank" => tank_entry(&p)?,
+            "condition" => condition_entry(&p)?,
+            "compartment" => compartment_entry(&p)?,
+            "hatch" => hatch_entry(&p)?,
+            "equilibrium-polygon" => polygon_entry(&p)?,
+            "diving" => diving_entry(&p)?,
+            "emergency" => emergency_entry(&p)?,
             _ => return Err(invalid("entry", format!("no entry `{entry}`"))),
         };
         Ok(result.to_string())
@@ -108,7 +123,7 @@ fn s<'a>(p: &'a Value, key: &str, default: &'a str) -> &'a str {
 /// The text of the `about` note.
 pub fn about_text() -> String {
     format!("{ABOUT}\nSubshape {} (plugin for submerged craft)\nShared code: marinekit (host layer)\n\
-             Entries: Myring hull, Fins, Sub role, Water, Sub hydrostatics, Sub depth.\n\
+             Entries: hull and fins, hydrostatics, depth, drag, endurance, 6-DOF model, thrusters, housings, ballast, diving, emergency.\n\
              See the README of loganrf/subshape.",
             env!("CARGO_PKG_VERSION"))
 }
@@ -990,6 +1005,295 @@ fn housing_entry(p: &Value) -> Result<Value, PluginError> {
             t.push_str(&format!("Warning: {}\n", wn.as_str().unwrap_or("")));
         }
         note::show(HOUSING, &t, d.model_lo, d.model_hi)?;
+    }
+    Ok(r)
+}
+
+// -- ballast, diving and emergency (S5) ---------------------------------------------------------
+
+fn name_of(p: &Value) -> Result<String, PluginError> {
+    p["name"].as_str().map(str::trim).filter(|n| !n.is_empty()).map(String::from).ok_or_else(|| invalid("name", "give a name"))
+}
+
+fn save_loading(doc: Value, what: String) -> Result<Value, PluginError> {
+    marinekit_host::loading::check(&doc).map_err(|e| invalid("name", e))?;
+    marinekit_host::loading::save(&doc)?;
+    let count = |k: &str| doc[k].as_array().map(|a| a.len()).unwrap_or(0);
+    Ok(json!({"saved": what, "items": count("items"), "tanks": count("tanks"), "conditions": count("conditions"),
+              "compartments": count("compartments"), "hatches": doc["downflooding"].as_object().map(|o| o.len()).unwrap_or(0)}))
+}
+
+/// Removes `name` from the list `key` when `remove` is on; returns Some(result) then.
+fn removed(p: &Value, doc: &mut Value, key: &str, what: &str, name: &str) -> Result<Option<Value>, PluginError> {
+    if !p["remove"].as_bool().unwrap_or(false) {
+        return Ok(None);
+    }
+    if !marinekit_host::loading::remove(doc, key, name) {
+        return Err(invalid("name", format!("there is no {what} {name:?}")));
+    }
+    Ok(Some(save_loading(doc.clone(), format!("removed {what} {name}"))?))
+}
+
+/// `weight-item`: a mass (payload, crew) that is not in the design, in kg at x, y, z (m).
+fn weight_item(p: &Value) -> Result<Value, PluginError> {
+    let name = name_of(p)?;
+    let mut doc = marinekit_host::loading::load()?;
+    if let Some(r) = removed(p, &mut doc, "items", "item", &name)? {
+        return Ok(r);
+    }
+    let mass = f(p, "mass_kg", f64::NAN)?;
+    if !(mass > 0.0) {
+        return Err(invalid("mass_kg", "give a mass more than 0"));
+    }
+    let item = json!({"name": name, "group": "deadweight", "mass": mass / 1000.0, "lcg": f(p, "x_m", 0.0)?,
+                      "tcg": f(p, "y_m", 0.0)?, "vcg": f(p, "z_m", 0.0)?});
+    marinekit_host::loading::upsert(&mut doc, "items", item);
+    save_loading(doc, format!("item {name}"))
+}
+
+fn box_of(p: &Value) -> Result<Option<Value>, PluginError> {
+    let mut bx = serde_json::Map::new();
+    for k in ["x", "y", "z"] {
+        match (p[format!("box_{k}_from_m")].as_f64(), p[format!("box_{k}_to_m")].as_f64()) {
+            (Some(a), Some(b)) if b > a => { bx.insert(k.into(), json!([a, b])); }
+            (None, None) => {}
+            _ => return Err(invalid(&format!("box_{k}_to_m"), format!("give both {k} limits, the second larger"))),
+        }
+    }
+    Ok(if bx.is_empty() { None } else { Some(Value::Object(bx)) })
+}
+
+fn body_field(p: &Value) -> Option<String> {
+    match &p["body"] {
+        Value::String(b) if !b.trim().is_empty() => Some(b.trim().to_string()),
+        Value::Array(a) => a.first().and_then(|b| b["name"].as_str().or(b.as_str())).map(String::from),
+        Value::Object(o) => o.get("name").and_then(|b| b.as_str()).map(String::from),
+        _ => None,
+    }
+}
+
+/// `tank`: a ballast tank (kind main, trim, compensating or other): a body (role tank) or a box (m).
+fn tank_entry(p: &Value) -> Result<Value, PluginError> {
+    let name = name_of(p)?;
+    let mut doc = marinekit_host::loading::load()?;
+    if let Some(r) = removed(p, &mut doc, "tanks", "tank", &name)? {
+        return Ok(r);
+    }
+    let kind = s(p, "kind", "trim").to_lowercase();
+    let mut t = json!({"name": name, "kind": kind});
+    ballast::kind_of(&t).map_err(|e| invalid("kind", e))?;
+    if let Some(rho) = p["density_kg_m3"].as_f64().filter(|r| *r > 0.0) {
+        t["density"] = json!(rho / 1000.0);
+    }
+    match (body_field(p), box_of(p)?) {
+        (Some(b), None) => t["body"] = json!(b),
+        (None, Some(bx)) if bx.as_object().map(|o| o.len()) == Some(3) => t["box"] = bx,
+        (None, Some(_)) => return Err(invalid("box_z_to_m", "a Subshape box tank needs x, y and z limits")),
+        (None, None) => return Err(invalid("body", "pick the tank body, or give a box (x, y and z, m)")),
+        (Some(_), Some(_)) => return Err(invalid("body", "give a body or a box, not both")),
+    }
+    marinekit_host::loading::upsert(&mut doc, "tanks", t);
+    save_loading(doc, format!("tank {name}"))
+}
+
+/// `condition`: the items on board and the tank fills (`name percent` or `name volume m3`, with `;`).
+fn condition_entry(p: &Value) -> Result<Value, PluginError> {
+    let name = name_of(p)?;
+    let mut doc = marinekit_host::loading::load()?;
+    if let Some(r) = removed(p, &mut doc, "conditions", "condition", &name)? {
+        return Ok(r);
+    }
+    let text = p["items"].as_str().unwrap_or("none").trim();
+    let items: Vec<Value> = if text.eq_ignore_ascii_case("all") {
+        doc["items"].as_array().into_iter().flatten().map(|i| i["name"].clone()).collect()
+    } else if text.is_empty() || text.eq_ignore_ascii_case("none") {
+        vec![]
+    } else {
+        text.split(',').map(str::trim).filter(|s| !s.is_empty()).map(|s| json!(s)).collect()
+    };
+    let fills = marinekit_host::loading::parse_fills(p["fills"].as_str().unwrap_or("")).map_err(|e| invalid("fills", e))?;
+    marinekit_host::loading::upsert(&mut doc, "conditions", json!({"name": name, "items": items, "fills": fills}));
+    save_loading(doc, format!("condition {name}"))
+}
+
+/// `compartment`: a space that can flood (UW-74): a body, or the buoyant hull cut by a box (m).
+fn compartment_entry(p: &Value) -> Result<Value, PluginError> {
+    let name = name_of(p)?;
+    let mut doc = marinekit_host::loading::load()?;
+    if let Some(r) = removed(p, &mut doc, "compartments", "compartment", &name)? {
+        return Ok(r);
+    }
+    let mut c = json!({"name": name, "permeability": f(p, "permeability", 0.95)?});
+    match (body_field(p), box_of(p)?) {
+        (Some(b), None) => c["body"] = json!(b),
+        (None, Some(bx)) => c["box"] = bx,
+        (None, None) => return Err(invalid("body", "pick the compartment body, or give a box")),
+        (Some(_), Some(_)) => return Err(invalid("body", "give a body or a box, not both")),
+    }
+    marinekit_host::damage::check_compartment(&c).map_err(|e| invalid("permeability", e))?;
+    marinekit_host::loading::upsert(&mut doc, "compartments", c);
+    save_loading(doc, format!("compartment {name}"))
+}
+
+/// `hatch`: a hatch (a downflooding point) at x, y, z (m): the top of its coaming (ABS 11/31.7).
+fn hatch_entry(p: &Value) -> Result<Value, PluginError> {
+    let name = name_of(p)?;
+    let mut doc = marinekit_host::loading::load()?;
+    if !doc["downflooding"].is_object() {
+        doc["downflooding"] = json!({});
+    }
+    if p["remove"].as_bool().unwrap_or(false) {
+        if doc["downflooding"].as_object_mut().unwrap().remove(&name).is_none() {
+            return Err(invalid("name", format!("there is no hatch {name:?}")));
+        }
+        return save_loading(doc, format!("removed hatch {name}"));
+    }
+    doc["downflooding"][&name] = json!([f(p, "x_m", 0.0)?, f(p, "y_m", 0.0)?, f(p, "z_m", 0.0)?]);
+    save_loading(doc, format!("hatch {name}"))
+}
+
+fn rho_of(p: &Value) -> Result<(Water, f64, f64), PluginError> {
+    let w = pick_water(s(p, "water", "design"))?;
+    let depth = depth_of(p)?;
+    let (_, rho) = w.at_depth(depth);
+    Ok((w, depth, rho))
+}
+
+fn condition_names(doc: &Value, p: &Value) -> Vec<String> {
+    let text = p["conditions"].as_str().or(p["condition"].as_str()).unwrap_or("all").trim();
+    if text.is_empty() || text.eq_ignore_ascii_case("all") {
+        doc["conditions"].as_array().into_iter().flatten().filter_map(|c| c["name"].as_str().map(String::from)).collect()
+    } else {
+        text.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()
+    }
+}
+
+fn one_condition(doc: &Value, p: &Value) -> Result<String, PluginError> {
+    match p["condition"].as_str().map(str::trim).filter(|c| !c.is_empty()) {
+        Some(c) => Ok(c.to_string()),
+        None => condition_names(doc, &json!({})).into_iter().next().ok_or_else(|| invalid("condition", "the loading data has no conditions")),
+    }
+}
+
+fn opt_f(p: &Value, key: &str) -> Option<f64> {
+    p[key].as_f64().filter(|x| x.is_finite())
+}
+
+/// `equilibrium-polygon` (UW-70, UW-71, UW-88): each condition's state and the polygon.
+fn polygon_entry(p: &Value) -> Result<Value, PluginError> {
+    let (w, depth, rho) = rho_of(p)?;
+    let doc = marinekit_host::loading::load()?;
+    let d = design::read(None)?;
+    let names = condition_names(&doc, p);
+    let mut r = ballast::equilibrium_polygon(&d, &doc, rho, &names, opt_f(p, "x_ref_m"))?;
+    let mut warnings = d.warnings.clone();
+    warnings.extend(r["warnings"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)));
+    r["warnings"] = json!(warnings);
+    r["water"] = w.to_json();
+    r["depth"] = json!(depth);
+    if p["note"].as_bool().unwrap_or(true) {
+        let mut t = format!("{POLYGON}\nWater {} at {depth} m, ρ {rho:.3} kg/m³; moments about x = {:.3} m\n\
+                             Condition | ballast kg | moment kg·m | balanced | BG roll mm | BG pitch mm\n",
+                            w.name, num(&r["polygon"]["x_ref"]));
+        for (pt, st) in r["polygon"]["points"].as_array().into_iter().flatten().zip(r["states"].as_array().into_iter().flatten()) {
+            t.push_str(&format!("{} | {:+.2} | {:+.2} | {} | {:.1} | {:.1}\n", pt["name"].as_str().unwrap_or(""), num(&pt["ballast"]),
+                                num(&pt["moment"]), if pt["inside"] == true { "yes" } else { "NO" }, num(&st["gb_roll"]) * 1e3,
+                                num(&st["gb_pitch"]) * 1e3));
+        }
+        for wn in warnings.iter().take(4) {
+            t.push_str(&format!("Warning: {wn}\n"));
+        }
+        note::show(POLYGON, &t, d.model_lo, d.model_hi)?;
+    }
+    if p["draw"].as_bool().unwrap_or(true) {
+        r["drawing"] = sheets::polygon(&r)?;
+    }
+    Ok(r)
+}
+
+/// `diving` (UW-72): GM against the main tank fill, and the surfaced checks (hatch heights, roll).
+fn diving_entry(p: &Value) -> Result<Value, PluginError> {
+    let (w, depth, rho) = rho_of(p)?;
+    let doc = marinekit_host::loading::load()?;
+    let d = design::read(None)?;
+    let name = one_condition(&doc, p)?;
+    let steps = (f(p, "steps", 10.0)?.round() as usize).clamp(1, 50);
+    let mut r = ballast::diving(&d, &doc, &name, rho, steps)?;
+    r["surface"] = ballast::surface(&d, &doc, &name, rho, 0.0, opt_f(p, "roll_deg"))?;
+    r["water"] = w.to_json();
+    r["depth"] = json!(depth);
+    let mut warnings = d.warnings.clone();
+    warnings.extend(r["warnings"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)));
+    r["warnings"] = json!(warnings);
+    if p["note"].as_bool().unwrap_or(true) {
+        let mut t = format!("{DIVING}\nCondition {name}; water {} (ρ {rho:.3} kg/m³)\nMain tanks % | GM m (BG under water) | heel ° | trim °\n", w.name);
+        for row in r["rows"].as_array().into_iter().flatten() {
+            if row["gm"].is_number() {
+                t.push_str(&format!("{:.0} | {:.4}{} | {:.2} | {:.2}\n", num(&row["main_pct"]), num(&row["gm"]),
+                                    if row["submerged"] == true { " (under water)" } else { "" }, num(&row["heel"]), num(&row["trim_angle"])));
+            }
+        }
+        for (k, h) in r["surface"]["heights"].as_object().into_iter().flatten() {
+            t.push_str(&format!("Hatch {k}: {:.3} m above the water, upright on the surface\n", num(h)));
+        }
+        for wn in warnings.iter().take(4) {
+            t.push_str(&format!("Warning: {wn}\n"));
+        }
+        note::show(DIVING, &t, d.model_lo, d.model_hi)?;
+    }
+    if p["draw"].as_bool().unwrap_or(true) {
+        r["drawing"] = sheets::diving(&r)?;
+    }
+    Ok(r)
+}
+
+/// `emergency` (UW-73 to UW-76): drop weight, each compartment flooded and, with a criteria set,
+/// the checks of the set (the polygon states of all the conditions and the surfaced state too).
+fn emergency_entry(p: &Value) -> Result<Value, PluginError> {
+    let (w, depth, rho) = rho_of(p)?;
+    let doc = marinekit_host::loading::load()?;
+    let d = design::read(None)?;
+    let name = one_condition(&doc, p)?;
+    let mut r = json!({"water": w.to_json(), "depth": depth, "condition": name});
+    r["emergency"] = ballast::emergency_design(&d, &doc, &name, rho)?;
+    let mut warnings = d.warnings.clone();
+    warnings.extend(r["emergency"]["warnings"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)));
+    let crit = s(p, "criteria", "none").trim().to_string();
+    if crit != "none" {
+        let set = ballast::load_set(&crit).map_err(|e| invalid("criteria", e))?;
+        let names = condition_names(&doc, &json!({}));
+        let poly = ballast::equilibrium_polygon(&d, &doc, rho, &names, None)?;
+        r["states"] = poly["states"].clone();
+        r["surface"] = ballast::surface(&d, &doc, &name, rho, 0.0, opt_f(p, "roll_deg"))?;
+        let pp = ballast::People { people: f(p, "people", 0.0)?.max(0.0).round() as u32, cabin: f(p, "cabin_m", 0.0)?,
+                                   passenger: p["passenger"].as_bool().unwrap_or(false), alpha: f(p, "alpha_deg", 25.0)?,
+                                   roll: opt_f(p, "roll_deg") };
+        r["criteria"] = ballast::assess(&set, &r, &pp);
+    }
+    r["warnings"] = json!(warnings);
+    if p["note"].as_bool().unwrap_or(true) {
+        let e = &r["emergency"];
+        let mut t = format!("{EMERGENCY}\nCondition {name} (main tanks full); water {} (ρ {rho:.3} kg/m³)\n", w.name);
+        t.push_str(&format!("Intact: net {:+.2} kg, BG {:.1} mm\n", num(&e["intact"]["net_kg"]), num(&e["intact"]["bg"]) * 1e3));
+        if e["drop"].is_object() {
+            t.push_str(&format!("Drop weight ({:.2} kg) released: net {:+.2} kg, BG {:.1} mm, trim {:+.2}°\n", num(&e["drop"]["released_kg"]),
+                                num(&e["drop"]["net_kg"]), num(&e["drop"]["bg"]) * 1e3, num(&e["drop"]["trim"])));
+        }
+        for x in e["flooded"].as_array().into_iter().flatten().take(6) {
+            t.push_str(&format!("{}: water {:.2} kg, net {:+.2} kg; drop weight released: net {:+.2} kg, {}\n", x["name"].as_str().unwrap_or(""),
+                                num(&x["water_kg"]), num(&x["net_kg"]), num(&x["after_drop"]["net_kg"]),
+                                if x["after_drop"]["goes_up"] == true { "goes up" } else { "does NOT go up" }));
+        }
+        if let Some(c) = r["criteria"].as_object() {
+            t.push_str(&format!("{}\n", c["name"].as_str().unwrap_or("")));
+            for ch in c["checks"].as_array().into_iter().flatten() {
+                t.push_str(&format!("{}: {}\n", ch["id"].as_str().unwrap_or(""), ch["result"].as_str().unwrap_or("")));
+            }
+        }
+        for wn in warnings.iter().take(4) {
+            t.push_str(&format!("Warning: {wn}\n"));
+        }
+        note::show(EMERGENCY, &t, d.model_lo, d.model_hi)?;
     }
     Ok(r)
 }

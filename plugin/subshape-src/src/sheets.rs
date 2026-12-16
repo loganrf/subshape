@@ -335,3 +335,68 @@ pub fn allocation(r: &Value) -> Result<Value, PluginError> {
     draw::table_up_to(&mut art, t3, "Thrusters (ship frame: x forward, y port, z up)", &cols, 3.0);
     draw::publish(ALLOC_DRAWING, "Subshape: thruster layout (UW-44, UW-88)", art)
 }
+
+pub const POLYGON_DRAWING: &str = "Subshape equilibrium polygon";
+pub const DIVING_DRAWING: &str = "Subshape diving";
+
+/// The drawing of `equilibrium-polygon` (UW-88): the polygon of the trim and compensating tanks
+/// with each condition's point, and the table of the conditions.
+pub fn polygon(r: &Value) -> Result<Value, PluginError> {
+    let mut art = Art::default();
+    let poly = &r["polygon"];
+    let mut corners: Vec<[f64; 2]> = poly["corners"].as_array().into_iter().flatten().map(|c| [n(&c[0]), n(&c[1])]).collect();
+    if let Some(first) = corners.first().copied() {
+        corners.push(first);
+    }
+    let pts: Vec<Value> = poly["points"].as_array().cloned().unwrap_or_default();
+    let mut series = vec![Series { label: "tanks".into(), points: corners, kind: "visible", label_at: Some(0.0) }];
+    // A zero-length series keeps each point inside the chart's range.
+    for p in &pts {
+        series.push(Series { label: String::new(), points: vec![[n(&p["ballast"]), n(&p["moment"])]], kind: "thin", label_at: None });
+    }
+    let p = draw::panels(2);
+    let r_chart = Rect { w: p[0].w - 22.0, ..p[0] };
+    let map = draw::chart(&mut art, r_chart, &format!("Equilibrium polygon (moments about x = {} m)", fmt(n(&poly["x_ref"]), 3)),
+                          "Ballast to add (kg)", "Moment (kg·m, + bow down)", &series, None, None);
+    let marks: Vec<(String, f64, f64)> = pts.iter().map(|q| (q["name"].as_str().unwrap_or("").to_string(), n(&q["ballast"]), n(&q["moment"]))).collect();
+    draw::callouts(&mut art, &map, &marks);
+    let states: Vec<Value> = r["states"].as_array().cloned().unwrap_or_default();
+    let cols = vec![
+        ("Condition".to_string(), pts.iter().map(|q| q["name"].as_str().unwrap_or("").to_string()).collect()),
+        ("Ballast kg".to_string(), draw::col(&pts, "ballast", 2)),
+        ("Moment kg·m".to_string(), draw::col(&pts, "moment", 2)),
+        ("Balanced".to_string(), pts.iter().map(|q| if q["inside"] == true { "yes".to_string() } else { "NO".to_string() }).collect()),
+        ("Mass kg".to_string(), draw::col(&states, "mass", 2)),
+        ("BG roll mm".to_string(), states.iter().map(|s| fmt(n(&s["gb_roll"]) * 1e3, 1)).collect()),
+        ("BG pitch mm".to_string(), states.iter().map(|s| fmt(n(&s["gb_pitch"]) * 1e3, 1)).collect()),
+    ];
+    draw::table(&mut art, p[1], "Conditions (trim and compensating tanks empty; main tanks full)", &cols);
+    draw::publish(POLYGON_DRAWING, "Subshape: equilibrium polygon (UW-71, UW-88)", art)
+}
+
+/// The drawing of `diving` (UW-72): GM (or BG under water) against the main tank fill.
+pub fn diving(r: &Value) -> Result<Value, PluginError> {
+    let mut art = Art::default();
+    let rows: Vec<Value> = r["rows"].as_array().cloned().unwrap_or_default().into_iter().filter(|x| x["gm"].is_number()).collect();
+    let p = draw::panels(2);
+    let r_chart = Rect { w: p[0].w - 22.0, ..p[0] };
+    let s = vec![
+        Series { label: "GM with free surface".into(), kind: "visible", label_at: None,
+                 points: rows.iter().map(|x| [n(&x["main_pct"]), n(&x["gm"])]).collect() },
+        Series { label: "GM solid".into(), kind: "hidden", label_at: None,
+                 points: rows.iter().map(|x| [n(&x["main_pct"]), n(&x["gm_solid"])]).collect() },
+    ];
+    let _ = draw::chart(&mut art, r_chart, &format!("Diving: GM against main tank fill ({})", r["name"].as_str().unwrap_or("")),
+                        "Main ballast tanks (%)", "GM, or BG under water (m)", &s, Some((0.0, 100.0)), None);
+    let cols = vec![
+        ("Main %".to_string(), draw::col(&rows, "main_pct", 0)),
+        ("Mass kg".to_string(), draw::col(&rows, "mass", 2)),
+        ("GM m".to_string(), draw::col(&rows, "gm", 4)),
+        ("GM solid m".to_string(), draw::col(&rows, "gm_solid", 4)),
+        ("Draft m".to_string(), draw::col(&rows, "draft", 3)),
+        ("Trim °".to_string(), draw::col(&rows, "trim_angle", 2)),
+        ("Under".to_string(), rows.iter().map(|x| if x["submerged"] == true { "yes".to_string() } else { "".to_string() }).collect()),
+    ];
+    draw::table(&mut art, p[1], "Diving and surfacing (free surface of the tanks counted)", &cols);
+    draw::publish(DIVING_DRAWING, "Subshape: diving (UW-72)", art)
+}

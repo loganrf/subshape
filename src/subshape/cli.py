@@ -1,5 +1,5 @@
 """The ``subshape`` command line (S1: hull generator, submerged hydrostatics, depth budget; S2: drag,
-speed and endurance)."""
+speed and endurance; later phases add their commands)."""
 
 from __future__ import annotations
 
@@ -281,6 +281,51 @@ def cmd_housing(args) -> int:
     return 0
 
 
+def cmd_ballast(args) -> int:
+    from . import ballast
+
+    w = _water(args.water)
+    data = json.loads(Path(args.loading).read_text())
+    rho = w.density(args.depth)
+    names = [args.condition] if args.condition else [c["name"] for c in data.get("conditions", [])]
+    with _open(args.design, [args.out, args.loading]) as cad:
+        d = _read(cad, args)
+        out: dict = {"water": w.as_dict(), "density": rho, "design": d.as_dict(), "warnings": list(d.warnings)}
+        poly = ballast.equilibrium_polygon(cad, d, data, rho, names, x_ref=args.x_ref)
+        out.update(states=poly["states"], polygon=poly["polygon"])
+        out["warnings"] += poly["warnings"]
+        has_main = any(ballast.kind_of(t) == "main" for t in data.get("tanks", []))
+        if has_main and not args.no_diving:
+            out["diving"] = {n: ballast.diving(cad, d, data, n, rho, steps=args.steps) for n in names}
+            for r in out["diving"].values():
+                out["warnings"] += [f"{r['name']}: {x}" for x in r["warnings"]]
+        worst = min(poly["states"], key=lambda s: min(s["gb_roll"], s["gb_pitch"]))["name"]
+        out["emergency"] = ballast.emergency_design(cad, d, data, args.condition or worst, rho)
+        out["warnings"] += out["emergency"]["warnings"]
+        out["surface"] = ballast.surface(cad, d, data, args.condition or names[0], rho, main=0.0, roll_deg=args.roll)
+    if args.criteria:
+        out["criteria"] = ballast.assess(args.criteria, out, people=args.people, cabin_length=args.cabin,
+                                         passenger=args.passenger, alpha_deg=args.alpha, roll_deg=args.roll)
+    _dump(args.out, out)
+    for p in out["polygon"]["points"]:
+        print(f"  {p['name']}: ballast {p['ballast']:+.2f} kg, moment {p['moment']:+.2f} kg·m about x "
+              f"{out['polygon']['x_ref']:.3f} m: {'in' if p['inside'] else 'NOT in'} the polygon", file=sys.stderr)
+    for s in out["states"]:
+        print(f"  {s['name']}: BG {s['bg'] * 1e3:.1f} mm, with free surface roll {s['gb_roll'] * 1e3:.1f} mm, "
+              f"pitch {s['gb_pitch'] * 1e3:.1f} mm", file=sys.stderr)
+    if out["emergency"].get("drop"):
+        print(f"  drop weight released: net {out['emergency']['drop']['net_kg']:+.2f} kg", file=sys.stderr)
+    for e in out["emergency"]["flooded"]:
+        print(f"  {e['name']}: net {e['net_kg']:+.2f} kg; with the drop weight released {e['after_drop']['net_kg']:+.2f} kg",
+              file=sys.stderr)
+    if "criteria" in out:
+        for c in out["criteria"]["checks"]:
+            print(f"  {c['id']}: {c['result']}", file=sys.stderr)
+    for n in out["warnings"]:
+        print(f"  note: {n}", file=sys.stderr)
+    return 0 if out.get("criteria", {}).get("ok", True) else 1
+
+
 def _drag_args(q) -> None:
     q.add_argument("--depth", type=float, default=0.0, help="depth for the water density, m")
     q.add_argument("--margin", type=float, default=0.0, help="drag margin, percent (UW-33)")
@@ -388,6 +433,22 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--depth", type=float, default=100.0, help="the depth to check, m")
     q.add_argument("--safety", type=float, default=1.5, help="safety factor for flat plates (not in ABS Section 6)")
     q.set_defaults(fn=cmd_housing)
+
+    q = sub.add_parser("ballast", help="tanks, equilibrium polygon, diving GM, drop weight, flooding, criteria (UW-70 to UW-76)")
+    _common(q)
+    q.add_argument("loading", help="loading JSON: items, tanks (with kind), conditions, compartments, downflooding")
+    q.add_argument("--condition", help="one condition (default: all)")
+    q.add_argument("--depth", type=float, default=0.0, help="depth for the water density, m")
+    q.add_argument("--x-ref", type=float, help="the station (m) for the moments; default the mean x of B")
+    q.add_argument("--steps", type=int, default=10, help="steps of main tank fill for the diving curve")
+    q.add_argument("--no-diving", action="store_true", help="no diving curve (it floats the craft at each step)")
+    q.add_argument("--criteria", help="abs-submersible, abs-auv, or a JSON file (UW-75, UW-76)")
+    q.add_argument("--people", type=int, default=0, help="people on board, for ABS 11/31.9")
+    q.add_argument("--cabin", type=float, default=0.0, help="interior length of the main cabin, m (ABS 11/31.9)")
+    q.add_argument("--passenger", action="store_true", help="passenger submersible: 72.5 kg a person")
+    q.add_argument("--alpha", type=float, default=25.0, help="the largest safe trim angle, degrees (ABS 11/31.9)")
+    q.add_argument("--roll", type=float, help="the roll (degrees) in the design sea state, for ABS 11/31.7")
+    q.set_defaults(fn=cmd_ballast)
 
     q = sub.add_parser("water", help="pressure and density against depth for a water case (UW-21)")
     q.add_argument("--water", help="fresh, seawater, or S,T")
