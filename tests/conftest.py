@@ -28,5 +28,6 @@ def component(cad, name: str, props: dict, make=None):
     if make:
         make(cad)
     cad.call("component.activate.parent")
-    cad.call("component.metadata.set", component=c["component"], properties={k: str(v) for k, v in props.items()})
+    if props:
+        cad.call("component.metadata.set", component=c["component"], properties={k: str(v) for k, v in props.items()})
     return c["component"]

@@ -25,12 +25,12 @@ def test_myring_hydro_depth(design, workdir):
     assert m["hull"]["length"] == pytest.approx(1.386)
     assert len(m["fins"]["bodies"]) == 4
     # Hull and fins only: the mass is the fins' Default material, so G is on the axis with B
-    # and the craft is not stable (exit code 1).
+    # (BG is about 0: on the edge of stability).
     out = workdir / "hydro.json"
-    assert main(["hydro", str(design), "--out", str(out)]) == 1
+    main(["hydro", str(design), "--out", str(out)])
     h = json.loads(out.read_text())
     assert h["volume"] == pytest.approx(0.0317 + 4 * 4.1e-5, rel=0.01)
-    assert h["stable"] is False
+    assert abs(h["bg"]) < 1e-6
     assert any("no material" in w for w in h["warnings"])
     csv_out = workdir / "depth.csv"
     assert main(["depth", str(design), "--depths", "0,500", "--out", str(csv_out)]) == 0

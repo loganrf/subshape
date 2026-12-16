@@ -196,6 +196,13 @@ def naca(t: float, points: int = 41) -> str:
     return f"NACA 00{round(t * 100):02d}\n" + "\n".join(f"{a:.6f} {b:.6f}" for a, b in pts)
 
 
+def section_points(t: float, chord: float, x_le: float) -> list[list[float]]:
+    """The points of a NACA section in a sketch on a plane parallel to XY: the leading edge at
+    (x_le, 0), the chord aft (−x). The first and the last point are the trailing edge."""
+    pts = [[float(v) for v in ln.split()] for ln in naca(t).splitlines()[1:]]
+    return [[x_le - chord * x, chord * y] for x, y in pts]
+
+
 def make_fins(cad: Cad, fins: Fins, hull_body: str = "Hull", radius_at_x=None, name: str = "Fin",
               component: str | None = "Fins", role: str = "fin") -> dict:
     """Make a fin set (UW-03). ``radius_at_x(x_mm)`` gives the hull radius; by default it comes
@@ -217,13 +224,14 @@ def make_fins(cad: Cad, fins: Fins, hull_body: str = "Hull", radius_at_x=None, n
         comp = cad.call("component.create", name=component, activate=True)["component"]
     p_root = cad.offset_plane(f"{name} root plane", "XY", f"{z0} mm")
     p_tip = cad.offset_plane(f"{name} tip plane", "XY", f"{z1} mm")
-    sec = naca(fins.thickness)
-    s1 = cad.call("sketch.insert_airfoil", plane=f"{name} root plane", text=sec, chord=fins.root_chord,
-                  at=[fins.x, 0], angle=180, name=f"{name} root section")
-    cad.call("sketch.finish")
-    s2 = cad.call("sketch.insert_airfoil", plane=f"{name} tip plane", text=sec, chord=fins.tip_chord,
-                  at=[x_tip, 0], angle=180, name=f"{name} tip section")
-    cad.call("sketch.finish")
+    def section(plane: str, chord: float, x_le: float, label: str) -> dict:
+        sk = cad.call("sketch.create", plane=plane, name=f"{name} {label} section")
+        cad.call("sketch.spline.fit_point", points=section_points(fins.thickness, chord, x_le), sketch=sk["sketch"])
+        cad.call("sketch.finish")
+        return sk
+
+    s1 = section(f"{name} root plane", fins.root_chord, fins.x, "root")
+    s2 = section(f"{name} tip plane", fins.tip_chord, x_tip, "tip")
     first = f"{name} 1"
     lo = cad.call("solid.loft", sections=[{"sketch": s1["sketch"]}, {"sketch": s2["sketch"]}], body_name=first,
                   operation="new", name=f"{name} loft")

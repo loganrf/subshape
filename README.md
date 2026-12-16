@@ -18,7 +18,8 @@ release has one plugin package for each version. See
 
 **Status (16 Dec 2026): phase S1, Python first.** The `subshape` command makes a Myring hull and
 fins, and gives the submerged hydrostatics and the buoyancy against depth
-([docs/hydrostatics.md](docs/hydrostatics.md)). The plugin has one entry, **About Subshape**. The
+([docs/hydrostatics.md](docs/hydrostatics.md)). The plugin has the same analyses in the entries
+**Myring hull**, **Fins**, **Sub role**, **Water**, **Sub hydrostatics** and **Sub depth**. The
 plan is in the "Subshape: specification" document: S1 submerged hydrostatics (net buoyancy,
 B, G, BG, rest trim and heel, buoyancy against depth, Myring hull), S2 drag, speed and endurance
 (release 0.1.0 of the analyses), then the 6-DOF model export, open-frame ROVs, ballast and diving,

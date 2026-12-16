@@ -1,0 +1,6 @@
+{
+  "entry": "fins",
+  "design": "auv.sc",
+  "params": {"span": 80.0, "root_chord": 100.0, "tip_chord": 60.0, "x": 150.0, "sweep": 20.0, "layout": "x"},
+  "expect": {"reply": {"result": {"bodies": ["Fin 1", "Fin 2", "Fin 3", "Fin 4"], "component": "Fins"}}, "model": {"body_count": 6}}
+}

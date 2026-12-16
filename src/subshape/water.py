@@ -100,3 +100,32 @@ def _column(w: Water, depth: float) -> tuple[float, float]:
         k4 = f(p + h * k3)
         p += h * (k1 + 2 * k2 + 2 * k3 + k4) / 6
     return p, w.density_at_pressure(p)
+
+
+# -- the table that the plugin carries (the plugin cannot load gsw) ---------------------------
+
+#: The grid of the plugin table: Absolute Salinity (g/kg), temperature (°C), pressure (dbar).
+TABLE_S = [float(s) for s in range(0, 50, 5)]
+TABLE_T = [float(t) for t in range(-2, 42, 2)]
+TABLE_P = [float(p) for p in range(0, 7250, 250)]
+
+
+def table_rust() -> str:
+    """The Rust source of the density table ρ(S, T, p) (kg/m³) on the grid above, from TEOS-10."""
+    S, T, P = np.meshgrid(TABLE_S, TABLE_T, TABLE_P, indexing="ij")
+    rho = gsw.rho(S, gsw.CT_from_t(S, T, P), P)
+    fmt = lambda v: ", ".join(f"{x:.1f}" if float(x).is_integer() else repr(float(x)) for x in v)  # noqa: E731
+    rows = ",\n".join("    " + ", ".join(f"{x:.6f}" for x in rho[i, j, :])
+                      for i in range(len(TABLE_S)) for j in range(len(TABLE_T)))
+    return (
+        "//! Seawater density ρ(S, T, p) in kg/m³ from TEOS-10 (gsw), made by\n"
+        "//! `python -m subshape.water > plugin/subshape-src/src/water_table.rs`. Do not edit.\n"
+        "//! Index: [S][T][p], S in g/kg (Absolute Salinity), T in °C (in situ), p in dbar (gauge).\n\n"
+        f"pub const S: [f64; {len(TABLE_S)}] = [{fmt(TABLE_S)}];\n"
+        f"pub const T: [f64; {len(TABLE_T)}] = [{fmt(TABLE_T)}];\n"
+        f"pub const P: [f64; {len(TABLE_P)}] = [{fmt(TABLE_P)}];\n"
+        f"pub const RHO: [f64; {rho.size}] = [\n{rows},\n];\n")
+
+
+if __name__ == "__main__":
+    print(table_rust(), end="")

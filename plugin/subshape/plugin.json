@@ -2,14 +2,51 @@
   "id": "subshape",
   "name": "Subshape",
   "version": "0.1.0",
-  "description": "Naval architecture of submerged craft (AUVs, ROVs, submarines) on a SolidCraft assembly. Skeleton: the analyses come in the next releases.",
+  "description": "Naval architecture of submerged craft (AUVs, ROVs, submarines) on a SolidCraft assembly: Myring hull and fins, submerged hydrostatics, and buoyancy against depth.",
   "min_host_version": "0.62.0",
-  "updates": {"github": "loganrf/subshape"},
-  "capabilities": ["commands@0.2", "host@0.1", "storage@0.1", "dialog@0.1"],
+  "updates": {
+    "github": "loganrf/subshape"
+  },
+  "capabilities": [
+    "commands@0.2",
+    "host@0.1",
+    "storage@0.1",
+    "dialog@0.1"
+  ],
   "runtime": {
     "module": "subshape.wasm",
-    "commands": ["note.add", "note.list", "note.update", "storage.get", "storage.set"],
-    "limits": {"fuel": 20000000000, "memory_mib": 128, "deadline_ms": 30000},
+    "commands": [
+      "component.activate.parent",
+      "component.create",
+      "component.list",
+      "component.metadata",
+      "component.metadata.set",
+      "construct.plane.offset",
+      "inspect.measure",
+      "note.add",
+      "note.list",
+      "note.update",
+      "parameters.add",
+      "parameters.change",
+      "parameters.list",
+      "sketch.create",
+      "sketch.equation_curve",
+      "sketch.finish",
+      "sketch.spline.fit_point",
+      "solid.combine",
+      "solid.loft",
+      "solid.move",
+      "solid.pattern.circular",
+      "solid.revolve",
+      "storage.get",
+      "storage.set",
+      "timeline.group"
+    ],
+    "limits": {
+      "fuel": 20000000000,
+      "memory_mib": 128,
+      "deadline_ms": 30000
+    },
     "data_format": 1,
     "entries": [
       {
@@ -20,7 +57,345 @@
           "title": "About Subshape",
           "x-solidcraft-icon": "icons/about.svg",
           "properties": {
-            "note": {"type": "boolean", "title": "Show a design note", "default": true}
+            "note": {
+              "type": "boolean",
+              "title": "Show a design note",
+              "default": true
+            }
+          }
+        }
+      },
+      {
+        "name": "myring-hull",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "title": "Myring hull",
+          "x-solidcraft-icon": "icons/myring-hull.svg",
+          "x-solidcraft-field-order": "declared",
+          "description": "A Myring hull of revolution from design parameters (myring_*). Default: REMUS 100.",
+          "properties": {
+            "a": {
+              "type": "number",
+              "title": "Nose length a (mm)",
+              "default": 191.0,
+              "minimum": 1
+            },
+            "b": {
+              "type": "number",
+              "title": "Mid-body length b (mm)",
+              "default": 654.0,
+              "minimum": 0
+            },
+            "c": {
+              "type": "number",
+              "title": "Tail length c (mm)",
+              "default": 541.0,
+              "minimum": 1
+            },
+            "d": {
+              "type": "number",
+              "title": "Diameter d (mm)",
+              "default": 191.0,
+              "minimum": 1
+            },
+            "n": {
+              "type": "number",
+              "title": "Nose index n",
+              "default": 2.0,
+              "minimum": 0.1,
+              "maximum": 10
+            },
+            "theta": {
+              "type": "number",
+              "title": "Tail half-angle θ (deg)",
+              "default": 25.0,
+              "minimum": 0,
+              "maximum": 89
+            },
+            "name": {
+              "type": "string",
+              "title": "Body name",
+              "default": "Hull"
+            },
+            "component": {
+              "type": "string",
+              "title": "Component",
+              "default": "Hull"
+            }
+          }
+        }
+      },
+      {
+        "name": "fins",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "title": "Fins",
+          "x-solidcraft-icon": "icons/fins.svg",
+          "x-solidcraft-field-order": "declared",
+          "description": "Four NACA 00xx fins, cut by the hull. x is the root leading edge from the aft end.",
+          "properties": {
+            "span": {
+              "type": "number",
+              "title": "Span (from the hull) (mm)",
+              "default": 80.0,
+              "minimum": 1
+            },
+            "root_chord": {
+              "type": "number",
+              "title": "Root chord (mm)",
+              "default": 100.0,
+              "minimum": 1
+            },
+            "tip_chord": {
+              "type": "number",
+              "title": "Tip chord (mm)",
+              "default": 60.0,
+              "minimum": 1
+            },
+            "x": {
+              "type": "number",
+              "title": "Root leading edge x (mm)",
+              "default": 150.0,
+              "minimum": 0
+            },
+            "sweep": {
+              "type": "number",
+              "title": "Leading-edge sweep (deg)",
+              "default": 0.0,
+              "minimum": -60,
+              "maximum": 60
+            },
+            "thickness": {
+              "type": "number",
+              "title": "Thickness ratio t/c",
+              "default": 0.12,
+              "minimum": 0.01,
+              "maximum": 0.4
+            },
+            "layout": {
+              "type": "string",
+              "title": "Layout",
+              "enum": [
+                "cruciform",
+                "x"
+              ],
+              "default": "cruciform"
+            },
+            "hull": {
+              "type": "string",
+              "title": "Hull body",
+              "default": "Hull"
+            },
+            "myring": {
+              "type": "boolean",
+              "title": "Hull radius from the Myring parameters",
+              "default": true
+            },
+            "name": {
+              "type": "string",
+              "title": "Body name stem",
+              "default": "Fin"
+            },
+            "component": {
+              "type": "string",
+              "title": "Component",
+              "default": "Fins"
+            }
+          }
+        }
+      },
+      {
+        "name": "sub-role",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "title": "Sub role",
+          "x-solidcraft-icon": "icons/sub-role.svg",
+          "x-solidcraft-field-order": "declared",
+          "required": [
+            "component"
+          ],
+          "description": "The role of a component under water (property subshape.role), and its properties. An empty value removes a property.",
+          "properties": {
+            "component": {
+              "type": "string",
+              "title": "Component"
+            },
+            "role": {
+              "type": "string",
+              "title": "Role",
+              "default": "solid",
+              "enum": [
+                "solid",
+                "envelope",
+                "foam",
+                "opening",
+                "mass-item",
+                "thruster",
+                "fin",
+                "drop-weight",
+                "tank",
+                "ignore",
+                ""
+              ]
+            },
+            "mass_kg": {
+              "type": "string",
+              "title": "Mass item: mass (kg)"
+            },
+            "cg_mm": {
+              "type": "string",
+              "title": "Mass item: centre x,y,z (mm, component axes)"
+            },
+            "foam_bulk_modulus_mpa": {
+              "type": "string",
+              "title": "Foam: bulk modulus (MPa)"
+            },
+            "foam_uptake_pct": {
+              "type": "string",
+              "title": "Foam: water uptake at the rated depth (% of volume)"
+            },
+            "housing_mm3_per_mpa": {
+              "type": "string",
+              "title": "Envelope: volume loss (mm³ per MPa)"
+            }
+          }
+        }
+      },
+      {
+        "name": "water",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "title": "Water",
+          "x-solidcraft-icon": "icons/water.svg",
+          "x-solidcraft-field-order": "declared",
+          "description": "The water case of the design: TEOS-10 density against depth.",
+          "properties": {
+            "preset": {
+              "type": "string",
+              "title": "Water",
+              "enum": [
+                "seawater",
+                "fresh",
+                "custom"
+              ],
+              "default": "seawater"
+            },
+            "name": {
+              "type": "string",
+              "title": "Name (custom)",
+              "default": "water"
+            },
+            "salinity": {
+              "type": "number",
+              "title": "Absolute Salinity S (g/kg, custom)",
+              "default": 35.16504,
+              "minimum": 0,
+              "maximum": 42
+            },
+            "temperature": {
+              "type": "number",
+              "title": "Temperature T (°C, custom)",
+              "default": 15.0,
+              "minimum": -2,
+              "maximum": 40
+            }
+          }
+        }
+      },
+      {
+        "name": "sub-hydro",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "title": "Sub hydrostatics",
+          "x-solidcraft-icon": "icons/sub-hydro.svg",
+          "x-solidcraft-field-order": "declared",
+          "description": "Submerged state: volume, B, G, net buoyancy, BG, heel and trim at rest, righting moment, ballast and foam advice.",
+          "properties": {
+            "water": {
+              "type": "string",
+              "title": "Water",
+              "enum": [
+                "design",
+                "fresh",
+                "seawater"
+              ],
+              "default": "design",
+              "description": "design: the case of the entry Water (seawater if none)"
+            },
+            "depth": {
+              "type": "number",
+              "title": "Depth (m)",
+              "default": 0.0,
+              "minimum": 0,
+              "maximum": 6500
+            },
+            "band_low": {
+              "type": "number",
+              "title": "Net buoyancy band: low (% of mass)",
+              "default": 0.0
+            },
+            "band_high": {
+              "type": "number",
+              "title": "Net buoyancy band: high (% of mass)",
+              "default": 2.0
+            },
+            "foam_density": {
+              "type": "number",
+              "title": "Foam density for the advice (kg/m³)",
+              "default": 400.0,
+              "minimum": 1
+            },
+            "note": {
+              "type": "boolean",
+              "title": "Show a design note",
+              "default": true
+            }
+          }
+        }
+      },
+      {
+        "name": "sub-depth",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "title": "Sub depth",
+          "x-solidcraft-icon": "icons/sub-depth.svg",
+          "x-solidcraft-field-order": "declared",
+          "description": "Net buoyancy, heel and trim against depth: foam compression and uptake, housing compression.",
+          "properties": {
+            "water": {
+              "type": "string",
+              "title": "Water",
+              "enum": [
+                "both",
+                "design",
+                "fresh",
+                "seawater"
+              ],
+              "default": "both",
+              "description": "both: fresh water and seawater"
+            },
+            "depths": {
+              "type": "string",
+              "title": "Depths (m): a:b:step or a,b,c",
+              "default": "0:100:10"
+            },
+            "rated_depth": {
+              "type": "number",
+              "title": "Rated depth for foam uptake (m; default the deepest)",
+              "minimum": 0,
+              "maximum": 6500
+            },
+            "note": {
+              "type": "boolean",
+              "title": "Show a design note",
+              "default": true
+            }
           }
         }
       }
