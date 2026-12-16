@@ -13,6 +13,12 @@ because both use the same host layer from [marinekit](https://github.com/loganrf
 `matrix`, `weeks`, `features`, `nearest`). `tests/test_hosts.py` checks that the file keeps the
 rules and agrees with `pyproject.toml`, `plugin.json`, the plugin crate and the README.
 
+
+The code of `plugin/hosts.py`, `plugin/build.sh`, `plugin/package.sh`, `plugin/workshop.py` and the
+release jobs is in marinekit (`marinekit.tools` and the reusable workflow `plugin-release.yml`,
+since Shipshape 0.8.0). The files here call it with the same commands; they need the marinekit
+package (`pip install -e '.[test]'` installs it).
+
 ## Add a SolidCraft version
 
 1. Add it to `plugin/hosts.json` (oldest first). If a supported version falls out of the 3-week
