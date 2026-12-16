@@ -1,0 +1,6 @@
+{
+  "entry": "housing",
+  "design": "auv.sc",
+  "params": {"depth": 100, "note": true},
+  "expect": {"reply": {"result": {"safety": 1.5}}}
+}

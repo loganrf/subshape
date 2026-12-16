@@ -951,6 +951,49 @@
             }
           }
         }
+      },
+      {
+        "name": "housing",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "title": "Pressure housing",
+          "x-solidcraft-icon": "icons/housing.svg",
+          "x-solidcraft-field-order": "declared",
+          "description": "Allowable pressure and depth of the bodies with the property subshape.housing: cylinders (with flat-bar ring frames) and spheres by ABS 2025 Section 6, flat end caps by plate formulas.",
+          "properties": {
+            "water": {
+              "type": "string",
+              "title": "Water",
+              "enum": [
+                "design",
+                "fresh",
+                "seawater"
+              ],
+              "default": "design",
+              "description": "design: the water case of the entry Water (seawater if none)"
+            },
+            "depth": {
+              "type": "number",
+              "title": "Design depth (m)",
+              "default": 100,
+              "minimum": 0,
+              "maximum": 6500
+            },
+            "safety": {
+              "type": "number",
+              "title": "Safety factor for flat end caps (not in ABS Section 6)",
+              "default": 1.5,
+              "minimum": 1,
+              "maximum": 10
+            },
+            "note": {
+              "type": "boolean",
+              "title": "Show a design note",
+              "default": true
+            }
+          }
+        }
       }
     ],
     "permissions": {
