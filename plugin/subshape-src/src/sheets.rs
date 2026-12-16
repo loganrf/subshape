@@ -2,7 +2,7 @@
 //! (S1c), "Subshape drag" and "Subshape speed and endurance" (S2). Each is one A3 sheet with tables and charts from the
 //! marinekit drawing kit.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::craft::plugin::types::PluginError;
 use crate::water::Water;
@@ -216,4 +216,122 @@ mod tests {
         assert!(rows.iter().any(|r| r.1.starts_with("FAIL")));
         assert!(!rows.iter().any(|r| r.0 == "BG"));
     }
+}
+
+pub const ALLOC_DRAWING: &str = "Subshape thruster layout";
+
+/// One view of the thrusters: the box of the craft, each thruster with an arrow along its axis
+/// (forward thrust) and its number. `a`, `b`: the ship axes across and up the view (0 x, 1 y, 2 z).
+fn thruster_view(art: &mut Art, r: Rect, title: &str, units: &[Value], lo: [f64; 3], hi: [f64; 3], a: usize, b: usize,
+                 flip_b: bool) {
+    let mut lo2 = [lo[a], lo[b]];
+    let mut hi2 = [hi[a], hi[b]];
+    for u in units {
+        let p = &u["position"];
+        lo2 = [lo2[0].min(n(&p[a])), lo2[1].min(n(&p[b]))];
+        hi2 = [hi2[0].max(n(&p[a])), hi2[1].max(n(&p[b]))];
+    }
+    let span = (hi2[0] - lo2[0]).max(hi2[1] - lo2[1]).max(1e-6);
+    let arrow = 0.18 * span;
+    let pad = arrow * 1.2;
+    let (w, h) = (hi2[0] - lo2[0] + 2.0 * pad, hi2[1] - lo2[1] + 2.0 * pad);
+    let inner = Rect { x: r.x + 4.0, y: r.y + 4.0, w: r.w - 8.0, h: r.h - 14.0 };
+    let k = (inner.w / w).min(inner.h / h);
+    let x0 = inner.x + 0.5 * (inner.w - k * w);
+    let y0 = inner.y + 0.5 * (inner.h - k * h);
+    let map = |u: f64, v: f64| -> [f64; 2] {
+        let vv = if flip_b { hi2[1] + lo2[1] - v } else { v };
+        [x0 + k * (u - lo2[0] + pad), y0 + k * (vv - lo2[1] + pad)]
+    };
+    art.text([r.x + r.w / 2.0, r.y + r.h - 4.0], title, draw::CAP, "centre");
+    let c = [map(lo[a], lo[b]), map(hi[a], lo[b]), map(hi[a], hi[b]), map(lo[a], hi[b]), map(lo[a], lo[b])];
+    art.line(&c, "thin");
+    for u in units {
+        let p = &u["position"];
+        let d = &u["axis"];
+        let (pu, pv) = (n(&p[a]), n(&p[b]));
+        let (du, dv) = (n(&d[a]), if flip_b { -n(&d[b]) } else { n(&d[b]) });
+        let s0 = map(pu, pv);
+        let m = (du * du + dv * dv).sqrt();
+        let q = 1.2;
+        art.line(&[[s0[0] - q, s0[1] - q], [s0[0] + q, s0[1] - q], [s0[0] + q, s0[1] + q], [s0[0] - q, s0[1] + q], [s0[0] - q, s0[1] - q]], "visible");
+        if m > 0.05 {
+            let e = map(pu + arrow * du, pv + arrow * dv);
+            art.line(&[s0, e], "visible");
+            let (ex, ey) = ((e[0] - s0[0]) / (k * arrow * m), (e[1] - s0[1]) / (k * arrow * m));
+            let hl = 2.5;
+            art.line(&[[e[0] - hl * ex + 0.5 * hl * ey, e[1] - hl * ey - 0.5 * hl * ex], e,
+                       [e[0] - hl * ex - 0.5 * hl * ey, e[1] - hl * ey + 0.5 * hl * ex]], "visible");
+        } else {
+            art.line(&[[s0[0] - 2.0, s0[1] - 2.0], [s0[0] + 2.0, s0[1] + 2.0]], "visible");
+            art.line(&[[s0[0] - 2.0, s0[1] + 2.0], [s0[0] + 2.0, s0[1] - 2.0]], "visible");
+        }
+    }
+    // One label for the thrusters at the same place in the view ("2, 4").
+    let mut labels: Vec<([f64; 2], String)> = vec![];
+    for (i, u) in units.iter().enumerate() {
+        let s0 = map(n(&u["position"][a]), n(&u["position"][b]));
+        match labels.iter_mut().find(|(q, _)| (q[0] - s0[0]).abs() < 2.0 && (q[1] - s0[1]).abs() < 2.0) {
+            Some((_, l)) => l.push_str(&format!(", {}", i + 1)),
+            None => labels.push((s0, format!("{}", i + 1))),
+        }
+    }
+    for (s0, l) in labels {
+        art.text([s0[0] + 2.5, s0[1] - 4.0], &l, draw::CAP_SMALL, "left");
+    }
+}
+
+/// The drawing of `thrust-allocation` (UW-88): plan and side views of the thrusters, the force
+/// and moment in each direction, and the thrusters.
+pub fn allocation(r: &Value) -> Result<Value, PluginError> {
+    let mut art = Art::default();
+    let units: Vec<Value> = r["units"].as_array().cloned().unwrap_or_default();
+    let lo = [0, 1, 2].map(|i| n(&r["extents"]["lo"][i]));
+    let hi = [0, 1, 2].map(|i| n(&r["extents"]["hi"][i]));
+    let p = draw::panels(2);
+    let half = p[0].h / 2.0;
+    thruster_view(&mut art, Rect { y: p[0].y + half, h: half, ..p[0] }, "Plan (x forward to the right, port up)", &units, lo, hi, 0, 1, false);
+    thruster_view(&mut art, Rect { h: half, ..p[0] }, "Side (x forward to the right, up)", &units, lo, hi, 0, 2, false);
+    let lim = r["limits"].as_array().cloned().unwrap_or_default();
+    let get = |d: &str, sg: i64| lim.iter().find(|x| x["dof"] == d && x["sign"] == sg).map(|x| n(&x["value"])).unwrap_or(f64::NAN);
+    let names = ["X surge", "Y sway", "Z heave", "K roll", "M pitch", "N yaw"];
+    let cols = vec![
+        ("Direction".to_string(), names.iter().map(|s| s.to_string()).collect()),
+        ("+".to_string(), crate::alloc::DOF.iter().map(|d| fmt(get(d, 1), 3)).collect()),
+        ("−".to_string(), crate::alloc::DOF.iter().map(|d| fmt(get(d, -1), 3)).collect()),
+        ("Unit".to_string(), vec!["N".into(), "N".into(), "N".into(), "N·m".into(), "N·m".into(), "N·m".into()]),
+    ];
+    let right = p[1];
+    let t1 = Rect { h: right.h * 0.32, y: right.y + right.h * 0.68, ..right };
+    let origin = r["origin"].as_str().unwrap_or("cg").to_uppercase();
+    let mode = if r["dofs"] == 4 { "roll, pitch free" } else { "all pure" };
+    draw::table_up_to(&mut art, t1, &format!("Pure force and moment (body frame, about {origin}; {mode})"), &cols, 3.0);
+    let speeds: Vec<Value> = r["speeds"].as_array().cloned().unwrap_or_default();
+    if !speeds.is_empty() {
+        let t2 = Rect { h: right.h * 0.2, y: right.y + right.h * 0.46, ..right };
+        let sp = |d: &str, sg: i64| speeds.iter().find(|x| x["direction"] == d && x["sign"] == sg).map(|x| fmt(n(&x["speed"]), 2)).unwrap_or("-".into());
+        let cols = vec![
+            ("Direction".to_string(), vec!["surge".into(), "sway".into(), "heave (down +)".into()]),
+            ("+ m/s".to_string(), crate::alloc::DIRS.iter().map(|d| sp(d, 1)).collect()),
+            ("− m/s".to_string(), crate::alloc::DIRS.iter().map(|d| sp(d, -1)).collect()),
+        ];
+        draw::table_up_to(&mut art, t2, "Speed in each direction", &cols, 3.0);
+    }
+    let t3 = Rect { h: right.h * 0.44, ..right };
+    let rows: Vec<Value> = units.iter().enumerate().map(|(i, u)| json!({
+        "i": i + 1, "name": u["name"], "x": n(&u["position"][0]), "y": n(&u["position"][1]), "z": n(&u["position"][2]),
+        "axis": format!("{:.2}, {:.2}, {:.2}", n(&u["axis"][0]), n(&u["axis"][1]), n(&u["axis"][2])),
+        "f": n(&u["forward"]), "r": n(&u["reverse"])})).collect();
+    let cols = vec![
+        ("#".to_string(), rows.iter().map(|x| x["i"].to_string()).collect()),
+        ("Body".to_string(), rows.iter().map(|x| x["name"].as_str().unwrap_or("").chars().take(14).collect()).collect()),
+        ("x m".to_string(), draw::col(&rows, "x", 3)),
+        ("y m".to_string(), draw::col(&rows, "y", 3)),
+        ("z m".to_string(), draw::col(&rows, "z", 3)),
+        ("Axis (ship)".to_string(), rows.iter().map(|x| x["axis"].as_str().unwrap_or("").to_string()).collect()),
+        ("Fwd N".to_string(), draw::col(&rows, "f", 1)),
+        ("Rev N".to_string(), draw::col(&rows, "r", 1)),
+    ];
+    draw::table_up_to(&mut art, t3, "Thrusters (ship frame: x forward, y port, z up)", &cols, 3.0);
+    draw::publish(ALLOC_DRAWING, "Subshape: thruster layout (UW-44, UW-88)", art)
 }

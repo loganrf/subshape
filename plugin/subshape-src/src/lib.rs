@@ -13,6 +13,8 @@
 //! - `battery`, `thruster`: the battery and the thrusters of the design, kept in storage (S2);
 //! - `sub-drag`: drag against speed, sway and heave drag (UW-30 to UW-34);
 //! - `sub-performance`: speed, power, endurance and range (UW-40 to UW-45);
+//! - `thrust-allocation`: the thrust allocation matrix, the force in each direction and the speeds (UW-44, UW-88);
+//! - `tether`: the tether drag and the current that the craft holds (UW-35);
 //! - `dof-model`: the 6-DOF model in the Fossen form, as JSON and YAML files (UW-60 to UW-64).
 //!
 //! `sub-hydro`, `sub-depth` and `sub-performance` also make a drawing each (`sheets`).
@@ -22,6 +24,7 @@
 pub use marinekit_host::{craft, exports};
 pub use marinekit_host::{frame, host, invalid, note, units};
 
+pub mod alloc;
 pub mod design;
 pub mod dof;
 pub mod drag;
@@ -48,6 +51,8 @@ pub const DEPTH: &str = "Subshape: buoyancy against depth";
 pub const DRAG: &str = "Subshape: drag";
 pub const PERF: &str = "Subshape: speed and endurance";
 pub const DOF: &str = "Subshape: 6-DOF model";
+pub const ALLOC: &str = "Subshape: thrust allocation";
+pub const TETHER: &str = "Subshape: tether";
 /// The folder grant of the manifest for the exported files.
 pub const GRANT: &str = "exports";
 
@@ -69,6 +74,8 @@ impl Guest for Plugin {
             "sub-drag" => sub_drag(&p)?,
             "sub-performance" => sub_performance(&p)?,
             "dof-model" => dof_model(&p)?,
+            "thrust-allocation" => thrust_allocation(&p)?,
+            "tether" => tether_entry(&p)?,
             _ => return Err(invalid("entry", format!("no entry `{entry}`"))),
         };
         Ok(result.to_string())
@@ -659,6 +666,271 @@ fn dof_model(p: &Value) -> Result<Value, PluginError> {
 
 fn g_num(v: &Value) -> f64 {
     v.as_f64().unwrap_or(f64::NAN)
+}
+
+// -- S4: open-frame ROV ----------------------------------------------------------------------------
+
+fn axis_text(text: &str, name: &str) -> Result<[f64; 3], PluginError> {
+    let v: Vec<f64> = text.replace(';', ",").split(',').map(|x| x.trim().parse::<f64>())
+        .collect::<Result<_, _>>().map_err(|_| invalid("design", format!("{name}: {} must be x,y,z", design::THRUST_AXIS_KEY)))?;
+    let n = if v.len() == 3 { (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt() } else { 0.0 };
+    if n < 1e-12 {
+        return Err(invalid("design", format!("{name}: {} must be x,y,z and not zero", design::THRUST_AXIS_KEY)));
+    }
+    Ok([v[0] / n, v[1] / n, v[2] / n])
+}
+
+/// The thrusters of the design (bodies with the role thruster), and warnings.
+fn thruster_units(d: &design::Design, doc: &Value) -> Result<(Vec<alloc::Unit>, Vec<String>), PluginError> {
+    let mut warnings = vec![];
+    let design_src = doc["thruster"]["source"].as_str().unwrap_or("t200-16").to_string();
+    let default_thruster = json!({"source": "t200-16"});
+    let design_th = if doc["thruster"].is_object() { &doc["thruster"] } else { &default_thruster };
+    let mut tensors: Option<std::collections::BTreeMap<String, M3>> = None;
+    let mut units = vec![];
+    for b in d.bodies.iter().filter(|b| b["role"] == "thruster") {
+        let name = b["name"].as_str().unwrap_or("").to_string();
+        let props = &b["props"];
+        let text = |k: &str| props[k].as_str().map(|x| x.trim().to_string()).filter(|x| !x.is_empty());
+        let src = text(design::THRUSTER_KEY).unwrap_or("design".into()).to_lowercase();
+        let (settings, src) = match src.as_str() {
+            "t200-16" | "t200-20" => (json!({"source": src, "count": 1}), src.clone()),
+            "design" => (design_th.clone(), design_src.clone()),
+            _ => return Err(invalid("design", format!("{name}: {} must be t200-16, t200-20 or design", design::THRUSTER_KEY))),
+        };
+        let mut settings = settings;
+        settings["count"] = json!(1);
+        let th = perf::thruster(&settings).map_err(|e| invalid("thruster", e))?;
+        let fwd = th.t0(th.max_power());
+        let rev = match text(design::REVERSE_KEY) {
+            Some(x) => {
+                let pct: f64 = x.parse().map_err(|_| invalid("design", format!("{name}: {} must be a number", design::REVERSE_KEY)))?;
+                if !(0.0..=200.0).contains(&pct) {
+                    return Err(invalid("design", format!("{name}: {} must be 0 to 200", design::REVERSE_KEY)));
+                }
+                fwd * pct / 100.0
+            }
+            None => match src.as_str() {
+                "t200-16" => fwd * alloc::T200_REVERSE_16,
+                "t200-20" => fwd * alloc::T200_REVERSE_20,
+                _ => {
+                    warnings.push(format!("{name}: no reverse thrust data; reverse = forward (give {})", design::REVERSE_KEY));
+                    fwd
+                }
+            },
+        };
+        let (axis, from) = match text(design::THRUST_AXIS_KEY) {
+            Some(x) => (d.frame.dir_to_ship(axis_text(&x, &name)?), "property"),
+            None => {
+                if tensors.is_none() {
+                    let r = call("component.properties", json!({"component": 0, "descendants": true}))?;
+                    let mut m = std::collections::BTreeMap::new();
+                    for x in r["bodies"].as_array().into_iter().flatten() {
+                        if let (Some(n), Some(t)) = (x["name"].as_str(), m3(&x["inertia_g_mm2"])) {
+                            m.entry(n.to_string()).or_insert(t);
+                        }
+                    }
+                    tensors = Some(m);
+                }
+                let t = tensors.as_ref().unwrap().get(&name).copied()
+                    .ok_or_else(|| invalid("design", format!("{name}: no inertia to find the thrust axis; give {}", design::THRUST_AXIS_KEY)))?;
+                let a = alloc::principal_axis(d.frame.tensor_to_ship(t));
+                warnings.push(format!("{name}: thrust axis from the body shape, sign assumed ({:.3}, {:.3}, {:.3}); give {} to be sure",
+                                      a[0], a[1], a[2], design::THRUST_AXIS_KEY));
+                (a, "body")
+            }
+        };
+        let pos = match d.volumes.iter().find(|v| v.name == name) {
+            Some(v) => v.centre,
+            None => {
+                let (lo, hi) = (num3(&b["lo"]), num3(&b["hi"]));
+                [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0, (lo[2] + hi[2]) / 2.0]
+            }
+        };
+        units.push(alloc::Unit { name, position: pos, axis, forward: fwd, reverse: rev, source: src, axis_from: from.into(), thruster: Some(th) });
+    }
+    if units.is_empty() {
+        warnings.push("no body with the role thruster (entry Sub role)".into());
+    }
+    Ok((units, warnings))
+}
+
+fn num3(v: &Value) -> [f64; 3] {
+    [0, 1, 2].map(|i| v[i].as_f64().unwrap_or(0.0))
+}
+
+struct Craft {
+    dofs: u32,
+    d: design::Design,
+    units: Vec<alloc::Unit>,
+    origin: [f64; 3],
+    drag: Option<drag::DragModel>,
+    rho: f64,
+    nu: f64,
+    water: Water,
+    depth: f64,
+    warnings: Vec<String>,
+}
+
+fn craft(p: &Value) -> Result<Craft, PluginError> {
+    let w = pick_water(s(p, "water", "design"))?;
+    let depth = depth_of(p)?;
+    let origin = s(p, "origin", "cg");
+    if origin != "cg" && origin != "cb" {
+        return Err(invalid("origin", "the origin must be cg or cb"));
+    }
+    let dofs = f(p, "dofs", 4.0)?.round() as u32;
+    if dofs != 4 && dofs != 6 {
+        return Err(invalid("dofs", "give 4 (roll and pitch free) or 6"));
+    }
+    let doc = stored()?;
+    let d = design::read(None)?;
+    let (units, mut warnings) = thruster_units(&d, &doc)?;
+    let (rho, nu) = drag::nu(&w, depth);
+    let sm = hydro::submerged(&d.volumes, &d.masses, rho, (0.0, 2.0), 400.0).map_err(|e| invalid("design", e))?;
+    let o = if origin == "cg" { sm.g } else { sm.b };
+    let drag = match drag_model(p, &d) {
+        Ok(m) => {
+            warnings.extend(m.warnings.iter().cloned());
+            Some(m)
+        }
+        Err(e) => {
+            let why = match e {
+                PluginError::InvalidInput(ff) => ff.reason,
+                other => format!("{other:?}"),
+            };
+            warnings.push(format!("no drag model ({why}): no speeds"));
+            None
+        }
+    };
+    let mut all = d.warnings.clone();
+    all.extend(warnings);
+    Ok(Craft { dofs, d, units, origin: o, drag, rho, nu, water: w, depth, warnings: all })
+}
+
+fn thrust_allocation(p: &Value) -> Result<Value, PluginError> {
+    let c = craft(p)?;
+    let origin = s(p, "origin", "cg");
+    let lims = alloc::limits(&c.units, c.origin, c.dofs).map_err(|e| invalid("allocation", e))?;
+    let mut speeds = vec![];
+    let mut cd = std::collections::BTreeMap::new();
+    for k in alloc::DIRS {
+        if let Some(v) = opt_num(p, &format!("cd_{k}"))? {
+            if !(v > 0.0) {
+                return Err(invalid(&format!("cd_{k}"), "C_D·A must be above 0"));
+            }
+            cd.insert(k, v);
+        }
+    }
+    let mut warnings = c.warnings.clone();
+    if !c.units.is_empty() && c.drag.is_some() && cd.len() < 3 {
+        warnings.push("speeds without a C_D·A use the drag model of a streamlined hull (Sub drag); \
+                       for an open frame give C_D·A for each direction".into());
+    }
+    if !c.units.is_empty() {
+        for (k, name) in alloc::DIRS.iter().enumerate() {
+            let rho = c.rho;
+            let drag_at: Box<dyn Fn(f64) -> f64> = if let Some(&a) = cd.get(name) {
+                Box::new(move |v: f64| 0.5 * rho * a * v * v)
+            } else if let Some(m) = &c.drag {
+                let nu = c.nu;
+                if k == 0 {
+                    Box::new(move |v: f64| if v > 0.0 { m.total(v, rho, nu).unwrap_or(f64::INFINITY) } else { 0.0 })
+                } else {
+                    let key = if k == 1 { "sway" } else { "heave" };
+                    Box::new(move |v: f64| m.cross_flow(v, rho)[key].as_f64().unwrap_or(f64::INFINITY))
+                }
+            } else {
+                continue;
+            };
+            for sign in [1.0, -1.0] {
+                speeds.push(alloc::direction_speed(&c.units, c.origin, k, sign, &*drag_at, c.dofs).map_err(|e| invalid("allocation", e))?);
+            }
+        }
+    }
+    let b = alloc::matrix(&c.units, c.origin);
+    let rows: Vec<Vec<f64>> = (0..6).map(|i| b.iter().map(|col| col[i]).collect()).collect();
+    store("allocation", json!({"origin": origin, "cd": cd, "dofs": c.dofs}))?;
+    let mut out = json!({"origin": origin, "dofs": c.dofs, "origin_ship_m": c.origin, "units": c.units.iter().map(|u| u.to_json()).collect::<Vec<_>>(),
+                         "matrix": rows, "limits": lims, "speeds": speeds, "warnings": warnings,
+                         "water": c.water.to_json(), "depth": c.depth,
+                         "extents": {"lo": c.d.lo, "hi": c.d.hi}});
+    if p["note"].as_bool().unwrap_or(true) {
+        note::show(ALLOC, &alloc_text(&out), c.d.model_lo, c.d.model_hi)?;
+    }
+    if p["draw"].as_bool().unwrap_or(true) && !c.units.is_empty() {
+        out["drawing"] = sheets::allocation(&out)?;
+    }
+    Ok(out)
+}
+
+fn sign_text(s: &Value) -> &'static str {
+    if s.as_i64().unwrap_or(1) > 0 { "+" } else { "−" }
+}
+
+fn alloc_text(r: &Value) -> String {
+    let n = |v: &Value| v.as_f64().unwrap_or(f64::NAN);
+    let units = r["units"].as_array().cloned().unwrap_or_default();
+    let mut t = format!("{ALLOC}\n{} thrusters; moments about {} (body frame: x fwd, y stbd, z down); {}\n", units.len(),
+                        r["origin"].as_str().unwrap_or("cg").to_uppercase(),
+                        if r["dofs"] == 4 { "roll and pitch free (stable by BG)" } else { "all six pure" });
+    let lim = r["limits"].as_array().cloned().unwrap_or_default();
+    let get = |d: &str, sg: i64| lim.iter().find(|x| x["dof"] == d && x["sign"] == sg).map(|x| n(&x["value"])).unwrap_or(f64::NAN);
+    t.push_str(&format!("Force N: X +{:.2} / −{:.2}, Y +{:.2} / −{:.2}, Z +{:.2} / −{:.2}\n",
+                        get("X", 1), get("X", -1), get("Y", 1), get("Y", -1), get("Z", 1), get("Z", -1)));
+    t.push_str(&format!("Moment N·m: K +{:.3} / −{:.3}, M +{:.3} / −{:.3}, N +{:.3} / −{:.3}\n",
+                        get("K", 1), get("K", -1), get("M", 1), get("M", -1), get("N", 1), get("N", -1)));
+    for s in r["speeds"].as_array().into_iter().flatten() {
+        t.push_str(&format!("{} {}: {:.2} m/s\n", s["direction"].as_str().unwrap_or(""), sign_text(&s["sign"]), n(&s["speed"])));
+    }
+    for wn in r["warnings"].as_array().into_iter().flatten().take(4) {
+        t.push_str(&format!("Warning: {}\n", wn.as_str().unwrap_or("")));
+    }
+    t
+}
+
+fn tether_entry(p: &Value) -> Result<Value, PluginError> {
+    let dia = f(p, "diameter_mm", 8.0)?;
+    let len = f(p, "length_m", 50.0)?;
+    let cn = f(p, "cn", alloc::CN_TETHER)?;
+    let current = f(p, "current", 0.5)?;
+    if !(dia > 0.0 && dia <= 100.0) {
+        return Err(invalid("diameter_mm", "the diameter must be above 0 and not above 100 mm"));
+    }
+    if !(len > 0.0 && len <= 10000.0) {
+        return Err(invalid("length_m", "the length must be above 0 and not above 10 000 m"));
+    }
+    if !(cn > 0.0 && cn <= 3.0) {
+        return Err(invalid("cn", "C_n must be above 0 and not above 3"));
+    }
+    if !(0.0..=5.0).contains(&current) {
+        return Err(invalid("current", "the current must be 0 to 5 m/s"));
+    }
+    let c = craft(p)?;
+    let td = alloc::tether(dia * 1e-3, len, cn, current, c.rho).map_err(|e| invalid("tether", e))?;
+    store("tether", json!({"diameter_mm": dia, "length_m": len, "cn": cn, "current": current}))?;
+    let mut out = json!({"tether": {"diameter_mm": dia, "length_m": len, "cn": cn}, "drag": td, "warnings": c.warnings,
+                         "water": c.water.to_json(), "depth": c.depth});
+    if let (Some(m), false) = (&c.drag, c.units.is_empty()) {
+        let (rho, nu) = (c.rho, c.nu);
+        let craft_drag = |v: f64| if v > 0.0 { m.total(v, rho, nu).unwrap_or(f64::INFINITY) } else { 0.0 };
+        let load = |v: f64| 0.25 * rho * cn * dia * 1e-3 * len * v * v.abs();
+        out["hold"] = alloc::hold_current(&c.units, c.origin, &craft_drag, &load, c.dofs).map_err(|e| invalid("tether", e))?;
+    }
+    if p["note"].as_bool().unwrap_or(true) {
+        let n = |v: &Value| v.as_f64().unwrap_or(f64::NAN);
+        let mut t = format!("{TETHER}\nd {dia:.1} mm, length {len:.1} m in the water, C_n {cn:.2}\n\
+                             At {current:.2} m/s: drag {:.2} N, load at the craft {:.2} N (straight tether, half)\n",
+                            n(&out["drag"]["drag"]), n(&out["drag"]["load_at_craft"]));
+        if out["hold"].is_object() {
+            t.push_str(&format!("The craft holds a current of {:.2} m/s from ahead\n", n(&out["hold"]["current"])));
+        }
+        for wn in c.warnings.iter().take(4) {
+            t.push_str(&format!("Warning: {wn}\n"));
+        }
+        note::show(TETHER, &t, c.d.model_lo, c.d.model_hi)?;
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

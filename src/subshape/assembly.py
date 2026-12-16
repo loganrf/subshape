@@ -61,7 +61,11 @@ HOUSING_KEY = "subshape.housing_mm3_per_mpa"
 CD_AREA_KEY = "subshape.cd_area_m2"
 FIN_TC_KEY = "subshape.fin_tc"
 FIN_CHORD_KEY = "subshape.fin_chord_mm"
-DRAG_KEYS = (CD_AREA_KEY, FIN_TC_KEY, FIN_CHORD_KEY)
+THRUSTER_KEY = "subshape.thruster"
+THRUST_AXIS_KEY = "subshape.thrust_axis"
+REVERSE_KEY = "subshape.reverse_pct"
+#: The properties of a component that the body keeps (drag, fins, thrusters).
+DRAG_KEYS = (CD_AREA_KEY, FIN_TC_KEY, FIN_CHORD_KEY, THRUSTER_KEY, THRUST_AXIS_KEY, REVERSE_KEY)
 
 ROLES = ("solid", "envelope", "foam", "opening", "mass-item", "thruster", "fin", "drop-weight", "tank", "ignore")
 #: Shipshape roles that have another name here.

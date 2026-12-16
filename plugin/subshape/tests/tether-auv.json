@@ -1,0 +1,6 @@
+{
+  "entry": "tether",
+  "design": "auv.sc",
+  "params": {"diameter_mm": 8, "length_m": 100, "current": 0.5},
+  "expect": {"reply": {"result": {"tether": {"length_m": 100.0}}}}
+}

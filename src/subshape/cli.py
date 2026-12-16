@@ -224,6 +224,45 @@ def cmd_dof(args) -> int:
     return 0
 
 
+def cmd_allocation(args) -> int:
+    from .allocation import Tether, from_design, hold_current
+    from .drag import DragModel
+
+    w = _water(args.water)
+    th = _thruster(args)
+    src = args.thruster if args.thruster in ("t200-16", "t200-20") else "csv"
+    cd = {"surge": args.cd_surge, "sway": args.cd_sway, "heave": args.cd_heave}
+    with _open(args.design, [args.out]) as cad:
+        d = _read(cad, args)
+        a = from_design(cad, d, w, depth=args.depth, origin=args.ref, thruster=th, thruster_source=src,
+                        margin_pct=args.margin, cd_area=cd, dofs=args.dofs)
+    out = {"water": w.as_dict(), "depth": args.depth, **a.as_dict()}
+    if args.tether:
+        dia, length = (float(v) for v in args.tether.split(","))
+        te = Tether(dia * 1e-3, length)
+        out["tether"] = {"diameter_mm": dia, "length_m": length, "cn": te.cn,
+                         **te.drag(args.current, w, args.depth)}
+        try:
+            out["tether"]["hold"] = hold_current(a, te, DragModel.from_design(d, margin_pct=args.margin), w, args.depth)
+        except ValueError as e:
+            a.warnings.append(f"no hold current: {e}")
+    _dump(args.out, out)
+    for x in a.limits:
+        unit = "N·m" if x["dof"] in "KMN" else "N"
+        print(f"  {x['dof']}{'+' if x['sign'] > 0 else '-'} {x['value']:9.3f} {unit}", file=sys.stderr)
+    for s in a.speeds:
+        print(f"  {s['direction']}{'+' if s['sign'] > 0 else '-'} {s['speed']:6.3f} m/s", file=sys.stderr)
+    if "tether" in out:
+        tt = out["tether"]
+        print(f"  tether drag {tt['drag']:.2f} N at {tt['current']:.2f} m/s, {tt['load_at_craft']:.2f} N at the craft",
+              file=sys.stderr)
+        if "hold" in tt:
+            print(f"  the craft holds a current of {tt['hold']['current']:.2f} m/s", file=sys.stderr)
+    for n in a.warnings:
+        print(f"  note: {n}", file=sys.stderr)
+    return 0
+
+
 def _drag_args(q) -> None:
     q.add_argument("--depth", type=float, default=0.0, help="depth for the water density, m")
     q.add_argument("--margin", type=float, default=0.0, help="drag margin, percent (UW-33)")
@@ -309,6 +348,22 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--margin", type=float, default=0.0, help="drag margin, percent")
     q.add_argument("--yaml", help="also write the model as YAML")
     q.set_defaults(fn=cmd_dof)
+
+    q = sub.add_parser("allocation", help="thrust allocation, force in each direction, speeds, tether drag (UW-44, UW-35)")
+    _common(q)
+    q.add_argument("--depth", type=float, default=0.0)
+    q.add_argument("--ref", dest="ref", default="cg", choices=["cg", "cb"], help="moment origin: centre of gravity or of buoyancy")
+    q.add_argument("--margin", type=float, default=0.0, help="drag margin, percent")
+    q.add_argument("--thruster", default="t200-16", help="the design thruster: t200-16, t200-20, or a CSV file")
+    q.add_argument("--count", type=int, default=1, help=argparse.SUPPRESS)
+    q.add_argument("--v-max", type=float, help="kn, advance speed of zero thrust (CSV)")
+    q.add_argument("--thruster-voltage", type=float, help="V of a thruster CSV (for the note)")
+    for k in ("surge", "sway", "heave"):
+        q.add_argument(f"--cd-{k}", type=float, help=f"C_D·A (m²) for {k}, in place of the drag model")
+    q.add_argument("--dofs", type=int, default=4, choices=[4, 6], help="4: roll and pitch free (stable by BG); 6: all pure")
+    q.add_argument("--tether", help="diameter (mm),length in the water (m)")
+    q.add_argument("--current", type=float, default=0.5, help="current for the tether drag, m/s")
+    q.set_defaults(fn=cmd_allocation)
 
     q = sub.add_parser("water", help="pressure and density against depth for a water case (UW-21)")
     q.add_argument("--water", help="fresh, seawater, or S,T")
