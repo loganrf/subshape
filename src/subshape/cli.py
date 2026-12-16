@@ -1,4 +1,5 @@
-"""The ``subshape`` command line (phase S1: hull generator, submerged hydrostatics, depth budget)."""
+"""The ``subshape`` command line (S1: hull generator, submerged hydrostatics, depth budget; S2: drag,
+speed and endurance)."""
 
 from __future__ import annotations
 
@@ -142,6 +143,74 @@ def cmd_water(args) -> int:
     return 0
 
 
+def _drag_model(cad, args):
+    from .drag import DragModel
+
+    d = _read(cad, args)
+    return d, DragModel.from_design(d, margin_pct=args.margin, cdc_hull=args.cdc_hull, cdc_fin=args.cdc_fin)
+
+
+def cmd_drag(args) -> int:
+    w = _water(args.water)
+    with _open(args.design, [args.out]) as cad:
+        d, m = _drag_model(cad, args)
+    rows = [p.as_dict() for p in m.table(_range(args.speeds), w, args.depth)]
+    cross = [m.cross_flow(v, w, args.depth) for v in _range(args.cross_speeds)]
+    _dump(args.out, {"water": w.as_dict(), "depth": args.depth, "model": m.as_dict(), "rows": rows,
+                     "cross_flow": cross, "warnings": d.warnings + m.warnings})
+    for r in rows:
+        print(f"  {r['speed']:6.2f} m/s  R {r['total']:9.3f} N  PE {r['power']:9.2f} W  "
+              f"C_D(Af) {r['cd_frontal']:.4f}", file=sys.stderr)
+    for wn in d.warnings + m.warnings:
+        print(f"  warning: {wn}", file=sys.stderr)
+    return 0
+
+
+def _thruster(args):
+    from marinekit.thruster import Thruster
+
+    from .performance import T200_V_MAX, t200, t200_csv
+
+    src = args.thruster
+    v_max = args.v_max or T200_V_MAX
+    if src.lower().startswith("t200"):
+        volts = int(src.lower().removeprefix("t200").strip("-_v ") or 16)
+        return Thruster.from_csv(t200_csv(volts), v_max=v_max, count=args.count, voltage=float(volts))
+    if not args.v_max:
+        raise SystemExit("--v-max (kn) is needed for a thruster CSV")
+    return Thruster.from_csv(Path(src).read_text(), v_max=v_max, count=args.count, voltage=args.thruster_voltage)
+
+
+def cmd_performance(args) -> int:
+    from marinekit.energy import Battery
+
+    from .performance import performance
+
+    w = _water(args.water)
+    th = _thruster(args)
+    bat = Battery(energy=args.battery_kwh, voltage=args.voltage, chemistry=args.chemistry, dod=args.dod,
+                  reserve=args.reserve)
+    with _open(args.design, [args.out]) as cad:
+        d, m = _drag_model(cad, args)
+    pf = performance(m, th, bat, w, _range(args.speeds), depth=args.depth, hotel_w=args.hotel, w=args.wake,
+                     t=args.thrust_deduction)
+    _dump(args.out, {"water": w.as_dict(), "depth": args.depth, "model": m.as_dict(), **pf.as_dict(),
+                     "warnings": d.warnings + m.warnings})
+    for r in pf.rows:
+        e = "cannot" if r.power is None else f"{r.p_draw:8.1f} W  {r.endurance_h:7.2f} h  {r.range_km:7.1f} km"
+        print(f"  {r.speed:5.2f} m/s  R {r.drag:8.3f} N  {e}", file=sys.stderr)
+    if pf.best:
+        print(f"  least energy per km: {pf.best['speed']:.2f} m/s, {pf.best['range_km']:.1f} km", file=sys.stderr)
+    return 0
+
+
+def _drag_args(q) -> None:
+    q.add_argument("--depth", type=float, default=0.0, help="depth for the water density, m")
+    q.add_argument("--margin", type=float, default=0.0, help="drag margin, percent (UW-33)")
+    q.add_argument("--cdc-hull", type=float, default=1.1, help="hull cross-flow drag coefficient")
+    q.add_argument("--cdc-fin", type=float, default=0.56, help="fin cross-flow drag coefficient")
+
+
 def _common(q, many: bool = False) -> None:
     q.add_argument("design", help="SolidCraft design file")
     if many:
@@ -185,6 +254,31 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--depths", default="0:100:10", help="a:b:step or a,b,c (m)")
     q.add_argument("--rated", type=float, help="rated depth for foam uptake, m (default: the deepest)")
     q.set_defaults(fn=cmd_depth)
+
+    q = sub.add_parser("drag", help="drag against speed, and sway and heave drag (UW-30 to UW-34)")
+    _common(q)
+    _drag_args(q)
+    q.add_argument("--speeds", default="0.25:3:0.25", help="a:b:step or a,b,c (m/s)")
+    q.add_argument("--cross-speeds", default="0.25:1:0.25", help="sway and heave speeds (m/s)")
+    q.set_defaults(fn=cmd_drag)
+
+    q = sub.add_parser("performance", help="speed, power, endurance and range (UW-40 to UW-45)")
+    _common(q)
+    _drag_args(q)
+    q.add_argument("--speeds", default="0.25:3:0.25", help="a:b:step or a,b,c (m/s)")
+    q.add_argument("--thruster", default="t200-16", help="t200-16, t200-20, or a CSV file (power_w, thrust_kgf or thrust_n, rpm)")
+    q.add_argument("--count", type=int, default=1, help="thrusters that push forward")
+    q.add_argument("--v-max", type=float, help="kn, advance speed of zero thrust at full power (default 7.5 for the T200)")
+    q.add_argument("--thruster-voltage", type=float, help="V of a thruster CSV (for the note)")
+    q.add_argument("--battery-kwh", type=float, required=True)
+    q.add_argument("--voltage", type=float, default=14.8)
+    q.add_argument("--chemistry", default="nmc", help="lfp, nmc or lead")
+    q.add_argument("--dod", type=float, help="usable depth of discharge, percent (default from the chemistry)")
+    q.add_argument("--reserve", type=float, default=10.0, help="energy kept back, percent")
+    q.add_argument("--hotel", type=float, default=0.0, help="hotel load (electronics, sensors), W")
+    q.add_argument("--wake", type=float, default=0.0, help="wake fraction w")
+    q.add_argument("--thrust-deduction", type=float, default=0.0, help="thrust deduction t")
+    q.set_defaults(fn=cmd_performance)
 
     q = sub.add_parser("water", help="pressure and density against depth for a water case (UW-21)")
     q.add_argument("--water", help="fresh, seawater, or S,T")

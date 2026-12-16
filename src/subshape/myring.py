@@ -256,6 +256,8 @@ def make_fins(cad: Cad, fins: Fins, hull_body: str = "Hull", radius_at_x=None, n
         folder = None
     if comp is not None:
         cad.call("component.activate.parent")
-        cad.call("component.metadata.set", component=comp, properties={"subshape.role": role})
+        cad.call("component.metadata.set", component=comp, properties={
+            "subshape.role": role, "subshape.fin_tc": f"{fins.thickness:g}",
+            "subshape.fin_chord_mm": f"{(fins.root_chord + fins.tip_chord) / 2:g}"})
     return {"bodies": bodies, "component": component, "folder": folder, "root_z_mm": z0, "tip_z_mm": z1,
             **fins.planform()}

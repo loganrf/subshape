@@ -283,7 +283,9 @@ pub fn make_fins(f: &Fins, hull: &str, myring: Option<Myring>, name: &str, compo
     let features: Vec<Value> = features.into_iter().filter(|v| !v.is_null()).collect();
     let folder = call("timeline.group", json!({"name": format!("{name}s"), "features": features})).ok();
     call("component.activate.parent", json!({}))?;
-    call("component.metadata.set", json!({"component": comp, "properties": {"subshape.role": "fin"}}))?;
+    call("component.metadata.set", json!({"component": comp, "properties": {
+        "subshape.role": "fin", "subshape.fin_tc": format!("{}", f.thickness),
+        "subshape.fin_chord_mm": format!("{}", (f.root_chord + f.tip_chord) / 2.0)}}))?;
     let mut out = f.planform();
     out["bodies"] = json!(bodies);
     out["component"] = json!(component);
