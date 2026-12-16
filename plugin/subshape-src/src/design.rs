@@ -25,7 +25,9 @@ pub const THRUSTER_KEY: &str = "subshape.thruster";
 pub const THRUST_AXIS_KEY: &str = "subshape.thrust_axis";
 pub const REVERSE_KEY: &str = "subshape.reverse_pct";
 /// The properties of a component that the body keeps (drag, fins, thrusters).
-pub const DRAG_KEYS: [&str; 6] = [CD_AREA_KEY, FIN_TC_KEY, FIN_CHORD_KEY, THRUSTER_KEY, THRUST_AXIS_KEY, REVERSE_KEY];
+pub const DRAG_KEYS: [&str; 14] = [CD_AREA_KEY, FIN_TC_KEY, FIN_CHORD_KEY, THRUSTER_KEY, THRUST_AXIS_KEY, REVERSE_KEY,
+                                  "subshape.housing", "subshape.wall_mm", "subshape.frame_spacing_mm", "subshape.edge",
+                                  "subshape.material", "subshape.yield_mpa", "subshape.e_gpa", "subshape.nu"];
 
 pub const ROLES: [&str; 10] = ["solid", "envelope", "foam", "opening", "mass-item", "thruster", "fin", "drop-weight", "tank", "ignore"];
 const BUOYANT: [&str; 6] = ["solid", "envelope", "foam", "thruster", "fin", "drop-weight"];

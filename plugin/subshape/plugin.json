@@ -951,6 +951,56 @@
             }
           }
         }
+      },
+      {
+        "name": "housing",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "title": "Pressure housing",
+          "x-solidcraft-icon": "icons/housing.svg",
+          "x-solidcraft-field-order": "declared",
+          "description": "Collapse and yield pressure and allowable depth of the bodies with the property subshape.housing (cylinder, sphere, plate), by classical formulas. The ABS 2024 criteria are not applied yet.",
+          "properties": {
+            "water": {
+              "type": "string",
+              "title": "Water",
+              "enum": [
+                "design",
+                "fresh",
+                "seawater"
+              ],
+              "default": "design",
+              "description": "design: the water case of the entry Water (seawater if none)"
+            },
+            "depth": {
+              "type": "number",
+              "title": "Depth to check (m)",
+              "default": 100,
+              "minimum": 0,
+              "maximum": 6500
+            },
+            "safety": {
+              "type": "number",
+              "title": "Safety factor on collapse or yield",
+              "default": 1.5,
+              "minimum": 1,
+              "maximum": 10
+            },
+            "knockdown": {
+              "type": "number",
+              "title": "Sphere buckling: fraction of the classical value",
+              "default": 0.2,
+              "exclusiveMinimum": 0,
+              "maximum": 1
+            },
+            "note": {
+              "type": "boolean",
+              "title": "Show a design note",
+              "default": true
+            }
+          }
+        }
       }
     ],
     "permissions": {
