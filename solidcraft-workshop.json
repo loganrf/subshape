@@ -22,6 +22,7 @@
   "permissions": [
     "commands:component",
     "commands:construct",
+    "commands:drawing",
     "commands:inspect",
     "commands:note",
     "commands:parameters",

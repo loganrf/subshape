@@ -136,6 +136,11 @@ g = 9.80665 m/s².
 | **Sub hydrostatics** (`sub-hydro`) | Section 3. The result goes in the note "Subshape: submerged state" | `subshape hydro` |
 | **Sub depth** (`sub-depth`) | Section 4. The table goes in the note "Subshape: buoyancy against depth" | `subshape depth` |
 
+Sub hydrostatics makes the drawing "Subshape submerged state": the summary table, the righting
+moment from 0 to 180°, and a side view with B and G. Sub depth makes the drawing "Subshape
+buoyancy against depth": net buoyancy and trim against depth (one curve for each water case) and
+the table (UW-24). Clear "Make the drawing" to skip it. A new run replaces the drawing.
+
 In the analysis entries, "Water" is `design` (the case of the entry Water, else seawater),
 `fresh` or `seawater`. Sub depth also has `both` (fresh water and seawater, the default).
 

@@ -11,6 +11,8 @@
 //! - `sub-hydro`: the submerged state (UW-10 to UW-15);
 //! - `sub-depth`: net buoyancy, heel and trim against depth (UW-20 to UW-24).
 //!
+//! The two analyses also make a drawing each (`sheets`, S1c).
+//!
 //! The Python package (`subshape`) has the same methods; the tests compare the two.
 
 pub use marinekit_host::{craft, exports};
@@ -19,6 +21,7 @@ pub use marinekit_host::{frame, host, invalid, note, units};
 pub mod design;
 pub mod hull;
 pub mod hydro;
+pub mod sheets;
 pub mod water;
 pub mod water_table;
 
@@ -258,6 +261,9 @@ fn sub_hydro(p: &Value) -> Result<Value, PluginError> {
     if p["note"].as_bool().unwrap_or(true) {
         note::show(HYDRO, &hydro_text(&w, depth, &out, d.axis_z(), &warnings), d.model_lo, d.model_hi)?;
     }
+    if p["draw"].as_bool().unwrap_or(true) {
+        out["drawing"] = sheets::hydro(&w, depth, &out, &out["design"])?;
+    }
     Ok(out)
 }
 
@@ -320,7 +326,8 @@ fn sub_depth(p: &Value) -> Result<Value, PluginError> {
     if p["note"].as_bool().unwrap_or(true) {
         note::show(DEPTH, &depth_text(&rows, rated, &d.warnings), d.model_lo, d.model_hi)?;
     }
-    Ok(json!({"rows": rows, "rated_depth": rated, "warnings": d.warnings}))
+    let drawing = if p["draw"].as_bool().unwrap_or(true) { sheets::depth(&rows, rated)? } else { Value::Null };
+    Ok(json!({"rows": rows, "rated_depth": rated, "warnings": d.warnings, "drawing": drawing}))
 }
 
 #[cfg(test)]

@@ -120,3 +120,17 @@ def test_sub_hydro_unstable_and_empty(cad):
     component(cad, "Top weight", {"subshape.role": "mass-item", "shipshape.mass_kg": 30.0, "shipshape.cg_mm": "700,0,90"})
     r = entry(cad, "sub-hydro", note=False)
     assert r["stable"] is False and r["heel"] is None
+
+
+def test_drawings(cad):
+    """S1c: each analysis makes its drawing; a second run replaces it."""
+    entry(cad, "myring-hull")
+    _contents(cad)
+    h = entry(cad, "sub-hydro", note=False)
+    assert h["drawing"]["name"] == "Subshape submerged state"
+    entry(cad, "sub-hydro", note=False)
+    d = entry(cad, "sub-depth", depths="0:200:100", note=False)
+    assert d["drawing"]["name"] == "Subshape buoyancy against depth"
+    names = [x["name"] for x in cad.call("drawing.list")["drawings"]]
+    assert names.count("Subshape submerged state") == 1 and names.count("Subshape buoyancy against depth") == 1
+    assert entry(cad, "sub-depth", depths="0,10", note=False, draw=False)["drawing"] is None
