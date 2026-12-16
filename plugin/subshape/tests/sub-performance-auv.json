@@ -1,0 +1,6 @@
+{
+  "entry": "sub-performance",
+  "design": "auv.sc",
+  "params": {"speeds": "0.5:2:0.5", "hotel_w": 10, "note": true},
+  "expect": {"reply": {"result": {"hotel_w": 10.0}}}
+}

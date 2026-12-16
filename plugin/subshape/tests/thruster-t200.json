@@ -1,0 +1,6 @@
+{
+  "entry": "thruster",
+  "design": "auv.sc",
+  "params": {"source": "t200-16", "count": 2},
+  "expect": {"reply": {"result": {"thruster": {"count": 2}}}}
+}

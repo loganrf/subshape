@@ -1,0 +1,6 @@
+{
+  "entry": "battery",
+  "design": "auv.sc",
+  "params": {"energy_kwh": 0.5, "voltage": 14.8, "chemistry": "nmc"},
+  "expect": {"reply": {"result": {"battery": {"chemistry": "nmc"}}}}
+}

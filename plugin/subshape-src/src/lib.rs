@@ -9,9 +9,12 @@
 //! - `sub-role`: the role and the Subshape properties of a component;
 //! - `water`: the water case of the design (UW-21);
 //! - `sub-hydro`: the submerged state (UW-10 to UW-15);
-//! - `sub-depth`: net buoyancy, heel and trim against depth (UW-20 to UW-24).
+//! - `sub-depth`: net buoyancy, heel and trim against depth (UW-20 to UW-24);
+//! - `battery`, `thruster`: the battery and the thrusters of the design, kept in storage (S2);
+//! - `sub-drag`: drag against speed, sway and heave drag (UW-30 to UW-34);
+//! - `sub-performance`: speed, power, endurance and range (UW-40 to UW-45).
 //!
-//! The two analyses also make a drawing each (`sheets`, S1c).
+//! `sub-hydro`, `sub-depth` and `sub-performance` also make a drawing each (`sheets`).
 //!
 //! The Python package (`subshape`) has the same methods; the tests compare the two.
 
@@ -19,8 +22,10 @@ pub use marinekit_host::{craft, exports};
 pub use marinekit_host::{frame, host, invalid, note, units};
 
 pub mod design;
+pub mod drag;
 pub mod hull;
 pub mod hydro;
+pub mod perf;
 pub mod sheets;
 pub mod water;
 pub mod water_table;
@@ -37,6 +42,8 @@ pub const ABOUT: &str = "Subshape: about";
 /// The first words of the notes of the analyses.
 pub const HYDRO: &str = "Subshape: submerged state";
 pub const DEPTH: &str = "Subshape: buoyancy against depth";
+pub const DRAG: &str = "Subshape: drag";
+pub const PERF: &str = "Subshape: speed and endurance";
 
 struct Plugin;
 
@@ -51,6 +58,10 @@ impl Guest for Plugin {
             "water" => water_entry(&p)?,
             "sub-hydro" => sub_hydro(&p)?,
             "sub-depth" => sub_depth(&p)?,
+            "battery" => battery_entry(&p)?,
+            "thruster" => thruster_entry(&p)?,
+            "sub-drag" => sub_drag(&p)?,
+            "sub-performance" => sub_performance(&p)?,
             _ => return Err(invalid("entry", format!("no entry `{entry}`"))),
         };
         Ok(result.to_string())
@@ -146,6 +157,7 @@ fn sub_role(p: &Value) -> Result<Value, PluginError> {
         (design::HOUSING_KEY, opt_text(p, "housing_mm3_per_mpa")),
         (design::MASS_KEY, opt_text(p, "mass_kg")),
         (design::CG_KEY, opt_text(p, "cg_mm")),
+        (design::CD_AREA_KEY, opt_text(p, "cd_area_m2")),
     ])
 }
 
@@ -328,6 +340,206 @@ fn sub_depth(p: &Value) -> Result<Value, PluginError> {
     }
     let drawing = if p["draw"].as_bool().unwrap_or(true) { sheets::depth(&rows, rated)? } else { Value::Null };
     Ok(json!({"rows": rows, "rated_depth": rated, "warnings": d.warnings, "drawing": drawing}))
+}
+
+// -- S2: battery, thrusters, drag, performance ---------------------------------------------------
+
+fn opt_num(p: &Value, key: &str) -> Result<Option<f64>, PluginError> {
+    match &p[key] {
+        Value::Null => Ok(None),
+        Value::String(t) if t.trim().is_empty() => Ok(None),
+        Value::String(t) => t.trim().parse::<f64>().map(Some).map_err(|_| invalid(key, "give a number")),
+        v => v.as_f64().filter(|x| x.is_finite()).map(Some).ok_or_else(|| invalid(key, "give a number")),
+    }
+}
+
+fn store(key: &str, value: Value) -> Result<(), PluginError> {
+    let mut doc = stored()?;
+    doc[key] = value;
+    call("storage.set", json!({"document": doc}))?;
+    Ok(())
+}
+
+fn battery_entry(p: &Value) -> Result<Value, PluginError> {
+    let mut s = json!({"chemistry": s(p, "chemistry", "nmc")});
+    for k in ["energy", "voltage", "dod", "soh", "temp_factor", "eta_bus", "c_rate", "peukert", "rated_hours", "reserve"] {
+        let key = if k == "energy" { "energy_kwh" } else { k };
+        if let Some(v) = opt_num(p, key)? {
+            s[k] = json!(v);
+        }
+    }
+    if s["energy"].is_null() {
+        return Err(invalid("energy_kwh", "give the battery energy (kWh)"));
+    }
+    let b = perf::battery(&s).map_err(|e| invalid("battery", e))?;
+    store("battery", s)?;
+    Ok(json!({"battery": b.to_json()}))
+}
+
+fn thruster_entry(p: &Value) -> Result<Value, PluginError> {
+    let src = s(p, "source", "t200-16");
+    let mut st = json!({"source": src, "count": f(p, "count", 1.0)?.round()});
+    if let Some(v) = opt_num(p, "v_max")? {
+        st["v_max"] = json!(v);
+    }
+    if src == "csv" {
+        let text = s(p, "csv", "");
+        if text.trim().is_empty() {
+            return Err(invalid("csv", "paste the thruster table (CSV with a header row)"));
+        }
+        // A one-line field: rows may be separated by `;`.
+        let text = if text.contains('\n') { text.to_string() } else { text.replace(';', "\n") };
+        st["csv"] = json!(text);
+        if let Some(v) = opt_num(p, "voltage")? {
+            st["voltage"] = json!(v);
+        }
+    }
+    let th = perf::thruster(&st).map_err(|e| invalid("thruster", e))?;
+    store("thruster", st)?;
+    Ok(json!({"thruster": th.to_json(), "max_power": th.max_power(), "max_thrust": th.max_thrust()}))
+}
+
+/// The drag model of the design, with the margin and the cross-flow coefficients of the entry, or
+/// those that `sub-drag` kept.
+fn drag_model(p: &Value, d: &design::Design) -> Result<drag::DragModel, PluginError> {
+    let kept = stored()?["drag"].clone();
+    let pick = |k: &str, default: f64| -> Result<f64, PluginError> {
+        Ok(opt_num(p, k)?.or(kept[k].as_f64()).unwrap_or(default))
+    };
+    drag::DragModel::from_bodies(&d.bodies, pick("margin_pct", 0.0)?, pick("cdc_hull", drag::CDC_HULL)?, pick("cdc_fin", drag::CDC_FIN)?)
+        .map_err(|e| invalid("design", e))
+}
+
+fn speeds(p: &Value) -> Result<Vec<f64>, PluginError> {
+    let v = range(s(p, "speeds", "0.25:3:0.25")).map_err(|e| invalid("speeds", e))?;
+    if v.iter().any(|x| !(*x > 0.0 && *x <= 20.0)) {
+        return Err(invalid("speeds", "each speed must be above 0 and not above 20 m/s"));
+    }
+    Ok(v)
+}
+
+fn depth_of(p: &Value) -> Result<f64, PluginError> {
+    let depth = f(p, "depth", 0.0)?;
+    if !(0.0..=water::MAX_DEPTH).contains(&depth) {
+        return Err(invalid("depth", format!("the depth must be from 0 to {} m", water::MAX_DEPTH)));
+    }
+    Ok(depth)
+}
+
+pub fn drag_text(m: &drag::DragModel, rows: &[Value], cross: &[Value], warnings: &[String]) -> String {
+    let h = &m.hull;
+    let mut t = format!("{DRAG}\nHull: L {:.3} m, D {:.3} m, S {:.4} m² (form factor {:.3})\nFins: {}, appendages C_D·A {:.4} m², margin {:.1} %\n\
+                         Speed m/s | R N | hull N | fins N | PE W | C_D (frontal)\n",
+                        h.length, h.diameter, h.area, drag::hull_form_factor(h.diameter / h.length), m.fins.len(),
+                        m.appendages.iter().map(|a| a.1).sum::<f64>(), m.margin_pct);
+    let n = |r: &Value, k: &str| r[k].as_f64().unwrap_or(f64::NAN);
+    for r in rows {
+        t.push_str(&format!("{:.2} | {:.3} | {:.3} | {:.3} | {:.2} | {:.4}\n", n(r, "speed"), n(r, "total"), n(r, "hull"),
+                            n(r, "fins"), n(r, "power"), n(r, "cd_frontal")));
+    }
+    for c in cross {
+        t.push_str(&format!("Cross-flow at {:.2} m/s: sway {:.2} N, heave {:.2} N\n", n(c, "speed"), n(c, "sway"), n(c, "heave")));
+    }
+    for wn in warnings.iter().take(4) {
+        t.push_str(&format!("Warning: {wn}\n"));
+    }
+    t
+}
+
+fn sub_drag(p: &Value) -> Result<Value, PluginError> {
+    let w = pick_water(s(p, "water", "design"))?;
+    let depth = depth_of(p)?;
+    let sp = speeds(p)?;
+    let cs = range(s(p, "cross_speeds", "0.25:1:0.25")).map_err(|e| invalid("cross_speeds", e))?;
+    let d = design::read(None)?;
+    let m = drag_model(p, &d)?;
+    let (rho, nu) = drag::nu(&w, depth);
+    let rows = sp.iter().map(|&v| m.at(v, rho, nu)).collect::<Result<Vec<Value>, String>>().map_err(|e| invalid("speeds", e))?;
+    let cross: Vec<Value> = cs.iter().map(|&v| m.cross_flow(v, rho)).collect();
+    store("drag", json!({"margin_pct": m.margin_pct, "cdc_hull": m.cdc_hull, "cdc_fin": m.cdc_fin}))?;
+    let mut warnings = d.warnings.clone();
+    warnings.extend(m.warnings.iter().cloned());
+    if p["note"].as_bool().unwrap_or(true) {
+        note::show(DRAG, &drag_text(&m, &rows, &cross, &warnings), d.model_lo, d.model_hi)?;
+    }
+    let mut out = json!({"water": w.to_json(), "depth": depth, "density": rho, "nu": nu, "model": m.to_json(), "rows": rows,
+                         "cross_flow": cross, "warnings": warnings});
+    if p["draw"].as_bool().unwrap_or(true) {
+        out["drawing"] = sheets::drag(&out)?;
+    }
+    Ok(out)
+}
+
+pub fn perf_text(r: &Value, warnings: &[String]) -> String {
+    let n = |v: &Value| v.as_f64().unwrap_or(f64::NAN);
+    let g = |v: &Value, dp: usize| match v.as_f64() { Some(x) if x.is_finite() => format!("{x:.dp$}"), _ => "-".to_string() };
+    let th = &r["thruster"];
+    let b = &r["battery"];
+    let mut t = format!("{PERF}\nThrusters: {} × ({:.0} W, {:.1} N at bollard), w {:.2}, t {:.2}\n", th["count"],
+                        n(&th["max_power"]), n(&th["max_thrust"]), n(&r["w"]), n(&r["t"]));
+    if b.is_object() {
+        t.push_str(&format!("Battery: {:.3} kWh, {:.1} V, usable {:.3} kWh; hotel load {:.1} W\n", n(&b["energy"]),
+                            n(&b["voltage"]), n(&b["usable_energy"]), n(&r["hotel_w"])));
+    } else {
+        t.push_str("Battery: none (entry Battery); no endurance or range\n");
+    }
+    t.push_str("Speed m/s | R N | P thrusters W | P battery W | endurance h | range km\n");
+    for row in r["rows"].as_array().into_iter().flatten() {
+        if row["power"].is_null() {
+            t.push_str(&format!("{:.2} | {:.3} | the thrusters cannot give the thrust\n", n(&row["speed"]), n(&row["drag"])));
+        } else {
+            t.push_str(&format!("{:.2} | {:.3} | {} | {} | {} | {}\n", n(&row["speed"]), n(&row["drag"]), g(&row["p_elec"], 1),
+                                g(&row["p_draw"], 1), g(&row["endurance_h"], 2), g(&row["range_km"], 1)));
+        }
+    }
+    for lv in r["levels"].as_array().into_iter().flatten() {
+        t.push_str(&format!("At {:.0} % power: {:.2} m/s, {} h, {} km\n", n(&lv["pct"]), n(&lv["speed"]),
+                            g(&lv["endurance_h"], 2), g(&lv["range_km"], 1)));
+    }
+    if r["best"].is_object() {
+        t.push_str(&format!("Least energy per km: {:.2} m/s, {:.1} Wh/km, range {:.1} km\n", n(&r["best"]["speed"]),
+                            n(&r["best"]["wh_per_km"]), n(&r["best"]["range_km"])));
+    }
+    for wn in warnings.iter().take(4) {
+        t.push_str(&format!("Warning: {wn}\n"));
+    }
+    t
+}
+
+fn sub_performance(p: &Value) -> Result<Value, PluginError> {
+    let w = pick_water(s(p, "water", "design"))?;
+    let depth = depth_of(p)?;
+    let sp = speeds(p)?;
+    let doc = stored()?;
+    let default_thruster = json!({"source": "t200-16"});
+    let th = perf::thruster(if doc["thruster"].is_object() { &doc["thruster"] } else { &default_thruster })
+        .map_err(|e| invalid("thruster", e))?;
+    let b = if doc["battery"].is_object() { Some(perf::battery(&doc["battery"]).map_err(|e| invalid("battery", e))?) } else { None };
+    let d = design::read(None)?;
+    let m = drag_model(p, &d)?;
+    let (rho, nu) = drag::nu(&w, depth);
+    let inputs = perf::Inputs { model: &m, thruster: &th, battery: b.as_ref(), rho, nu, hotel_w: f(p, "hotel_w", 0.0)?,
+                                w: f(p, "wake", 0.0)?, t: f(p, "thrust_deduction", 0.0)? };
+    let mut out = perf::performance(&inputs, &sp).map_err(|e| invalid("performance", e))?;
+    let mut warnings = d.warnings.clone();
+    warnings.extend(m.warnings.iter().cloned());
+    if b.is_none() {
+        warnings.push("no battery set (entry Battery): no endurance or range".into());
+    }
+    if !doc["thruster"].is_object() {
+        warnings.push("no thruster set (entry Thruster): one T200 at 16 V is used".into());
+    }
+    out["water"] = w.to_json();
+    out["depth"] = json!(depth);
+    out["model"] = m.to_json();
+    out["warnings"] = json!(warnings);
+    if p["note"].as_bool().unwrap_or(true) {
+        note::show(PERF, &perf_text(&out, &warnings), d.model_lo, d.model_hi)?;
+    }
+    if p["draw"].as_bool().unwrap_or(true) {
+        out["drawing"] = sheets::performance(&out)?;
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

@@ -1,0 +1,6 @@
+{
+  "entry": "sub-drag",
+  "design": "auv.sc",
+  "params": {"speeds": "0.5,1,1.5", "note": true},
+  "expect": {"reply": {"result": {"depth": 0.0}}, "model": {"body_count": 2}}
+}

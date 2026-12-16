@@ -1,5 +1,6 @@
-//! The drawings of the analyses (S1c): "Subshape submerged state" and "Subshape buoyancy against
-//! depth". Each is one A3 sheet with tables and charts from the marinekit drawing kit.
+//! The drawings of the analyses: "Subshape submerged state" and "Subshape buoyancy against depth"
+//! (S1c), "Subshape drag" and "Subshape speed and endurance" (S2). Each is one A3 sheet with tables and charts from the
+//! marinekit drawing kit.
 
 use serde_json::Value;
 
@@ -9,6 +10,8 @@ use marinekit_host::draw::{self, Art, Rect, Series};
 
 pub const HYDRO_DRAWING: &str = "Subshape submerged state";
 pub const DEPTH_DRAWING: &str = "Subshape buoyancy against depth";
+pub const PERF_DRAWING: &str = "Subshape speed and endurance";
+pub const DRAG_DRAWING: &str = "Subshape drag";
 
 fn n(v: &Value) -> f64 {
     v.as_f64().unwrap_or(f64::NAN)
@@ -129,6 +132,74 @@ pub fn depth(rows: &[Value], rated: f64) -> Result<Value, PluginError> {
     ];
     draw::table(&mut art, r_table, &format!("Buoyancy budget (foam uptake to the rated depth {rated:.0} m)"), &cols);
     draw::publish(DEPTH_DRAWING, "Subshape: buoyancy against depth (UW-20 to UW-24)", art)
+}
+
+fn series(rows: &[Value], label: &str, key: &str) -> Series {
+    Series { label: label.into(), kind: "visible", label_at: None,
+             points: rows.iter().map(|x| [n(&x["speed"]), n(&x[key])]).filter(|p| p[1].is_finite()).collect() }
+}
+
+fn speed_range(rows: &[Value]) -> Option<(f64, f64)> {
+    let top = rows.iter().map(|x| n(&x["speed"])).fold(f64::NEG_INFINITY, f64::max);
+    if top > 0.0 { Some((0.0, top)) } else { None }
+}
+
+/// The drawing of `sub-drag` (UW-87): the drag of the hull, the fins and the total against speed,
+/// and the table.
+pub fn drag(r: &Value) -> Result<Value, PluginError> {
+    let mut art = Art::default();
+    let rows: Vec<Value> = r["rows"].as_array().cloned().unwrap_or_default();
+    let p = draw::panels(2);
+    let r_chart = Rect { w: p[0].w - 22.0, ..p[0] };
+    let mut s = vec![series(&rows, "total", "total"), series(&rows, "hull", "hull")];
+    if rows.iter().any(|x| n(&x["fins"]) > 0.0) {
+        s.push(series(&rows, "fins", "fins"));
+    }
+    let _ = draw::chart(&mut art, r_chart, "Drag against speed", "Speed (m/s)", "Drag (N)", &s, speed_range(&rows), None);
+    let cols = vec![
+        ("m/s".to_string(), draw::col(&rows, "speed", 2)),
+        ("Re".to_string(), rows.iter().map(|x| format!("{:.3e}", n(&x["re"]))).collect()),
+        ("Hull N".to_string(), draw::col(&rows, "hull", 3)),
+        ("Fins N".to_string(), draw::col(&rows, "fins", 3)),
+        ("Total N".to_string(), draw::col(&rows, "total", 3)),
+        ("PE W".to_string(), draw::col(&rows, "power", 2)),
+        ("C_D Af".to_string(), draw::col(&rows, "cd_frontal", 4)),
+    ];
+    let m = &r["model"];
+    let title = format!("Drag (L {} m, D {} m, S {} m², margin {} %)", fmt(n(&m["hull"]["length"]), 3),
+                        fmt(n(&m["hull"]["diameter"]), 3), fmt(n(&m["hull"]["area"]), 4), fmt(n(&m["margin_pct"]), 1));
+    draw::table(&mut art, p[1], &title, &cols);
+    draw::publish(DRAG_DRAWING, "Subshape: drag (UW-30 to UW-34, UW-87)", art)
+}
+
+/// The drawing of `sub-performance` (UW-87): power and endurance against speed, and the table.
+pub fn performance(r: &Value) -> Result<Value, PluginError> {
+    let mut art = Art::default();
+    let rows: Vec<Value> = r["rows"].as_array().cloned().unwrap_or_default();
+    let p = draw::panels(3);
+    let narrow = |r: Rect| Rect { w: r.w - 22.0, ..r };
+    let (r_power, r_table, r_end) = (narrow(p[0]), p[1], narrow(p[2]));
+    let xr = speed_range(&rows);
+    let _ = draw::chart(&mut art, r_power, "Power against speed", "Speed (m/s)", "Power (W)",
+                        &[series(&rows, "thrusters", "p_elec"), series(&rows, "battery", "p_draw")], xr, None);
+    let _ = draw::chart(&mut art, r_end, "Endurance against speed", "Speed (m/s)", "Endurance (h)",
+                        &[series(&rows, "", "endurance_h")], xr, None);
+    let cols = vec![
+        ("m/s".to_string(), draw::col(&rows, "speed", 2)),
+        ("R N".to_string(), draw::col(&rows, "drag", 2)),
+        ("P thr W".to_string(), draw::col(&rows, "p_elec", 1)),
+        ("P bat W".to_string(), draw::col(&rows, "p_draw", 1)),
+        ("h".to_string(), draw::col(&rows, "endurance_h", 2)),
+        ("km".to_string(), draw::col(&rows, "range_km", 1)),
+        ("Wh/km".to_string(), draw::col(&rows, "wh_per_km", 1)),
+    ];
+    let title = match r["best"].as_object() {
+        Some(b) => format!("Speed and endurance (least energy per km at {} m/s, range {} km)",
+                           fmt(n(&b["speed"]), 2), fmt(n(&b["range_km"]), 1)),
+        None => "Speed and endurance".to_string(),
+    };
+    draw::table(&mut art, r_table, &title, &cols);
+    draw::publish(PERF_DRAWING, "Subshape: speed and endurance (UW-40 to UW-45, UW-87)", art)
 }
 
 #[cfg(test)]

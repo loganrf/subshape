@@ -56,7 +56,18 @@ subshape performance design.sc --battery-kwh 1.0 --voltage 29.6 --chemistry nmc 
 
 `--thruster` is `t200-16`, `t200-20` or a CSV file (then give `--v-max` in kn).
 
-## 4. Checks
+## 4. Plugin entries
+
+| Entry | What it does |
+| --- | --- |
+| **Battery** | Keeps the battery of the design (energy, voltage, chemistry, depth of discharge, reserve, and the other marinekit inputs). Blank values take the chemistry defaults. |
+| **Thruster** | Keeps the thrusters: the built-in T200 at 16 V or 20 V, or your table (paste the CSV; rows on new lines or separated by `;`), the count and the pitch speed. |
+| **Sub drag** | Drag against speed, and sway and heave drag. A note and the drawing "Subshape drag". It keeps the margin and the cross-flow coefficients for Sub performance. |
+| **Sub performance** | Speed, power, endurance and range at each speed, the speed at 10 to 100 % power, and the speed of the least energy per km. A note and the drawing "Subshape speed and endurance". With no battery, it gives the power only. With no thruster, it uses one T200 at 16 V, with a warning. |
+
+**Sub role** sets `subshape.cd_area_m2` on an appendage component.
+
+## 5. Checks
 
 - V-33 (REMUS, Prestero 2001). The Hoerner drag of the bare REMUS hull gives C_D = 0.115 to 0.126
   on the frontal area (0.0285 m²) at 1.0 to 1.5 m/s. The source's own empirical estimates are
