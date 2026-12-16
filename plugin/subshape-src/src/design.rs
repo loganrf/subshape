@@ -18,6 +18,10 @@ pub const CG_KEY: &str = "shipshape.cg_mm";
 pub const FOAM_K_KEY: &str = "subshape.foam_bulk_modulus_mpa";
 pub const FOAM_UPTAKE_KEY: &str = "subshape.foam_uptake_pct";
 pub const HOUSING_KEY: &str = "subshape.housing_mm3_per_mpa";
+pub const CD_AREA_KEY: &str = "subshape.cd_area_m2";
+pub const FIN_TC_KEY: &str = "subshape.fin_tc";
+pub const FIN_CHORD_KEY: &str = "subshape.fin_chord_mm";
+pub const DRAG_KEYS: [&str; 3] = [CD_AREA_KEY, FIN_TC_KEY, FIN_CHORD_KEY];
 
 pub const ROLES: [&str; 10] = ["solid", "envelope", "foam", "opening", "mass-item", "thruster", "fin", "drop-weight", "tank", "ignore"];
 const BUOYANT: [&str; 6] = ["solid", "envelope", "foam", "thruster", "fin", "drop-weight"];
@@ -395,7 +399,24 @@ pub fn read(frame: Option<Frame>) -> Result<Design, PluginError> {
             hi[k] = hi[k].max(c[k]);
         }
     }
-    let bodies = refs.iter().map(|r| json!({"name": r.0, "component": parts[&r.1].name, "role": r.3, "closed": r.4})).collect();
+    let bodies = refs.iter().map(|r| {
+        let (bl, bh) = (v3(&r.5["bbox"]["min"]), v3(&r.5["bbox"]["max"]));
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 3];
+        for i in 0..8 {
+            let c = ship([if i & 1 == 0 { bl[0] } else { bh[0] }, if i & 2 == 0 { bl[1] } else { bh[1] },
+                          if i & 4 == 0 { bl[2] } else { bh[2] }]);
+            for k in 0..3 {
+                lo[k] = lo[k].min(c[k]);
+                hi[k] = hi[k].max(c[k]);
+            }
+        }
+        let props = &parts[&effective(&parts, r.1).1.unwrap_or(r.1)].props;
+        let drag: serde_json::Map<String, Value> = DRAG_KEYS.iter()
+            .filter_map(|k| text_of(&props[*k]).map(|v| (k.to_string(), Value::String(v)))).collect();
+        json!({"name": r.0, "component": parts[&r.1].name, "role": r.3, "closed": r.4,
+               "area": num(&r.5["area_mm2"]) * 1e-6, "lo": lo, "hi": hi, "props": drag})
+    }).collect();
     Ok(Design { frame, bodies, volumes, masses, lo, hi, model_lo: mlo, model_hi: mhi, warnings })
 }
 

@@ -58,6 +58,10 @@ CG_KEY = "shipshape.cg_mm"
 FOAM_K_KEY = "subshape.foam_bulk_modulus_mpa"
 FOAM_UPTAKE_KEY = "subshape.foam_uptake_pct"
 HOUSING_KEY = "subshape.housing_mm3_per_mpa"
+CD_AREA_KEY = "subshape.cd_area_m2"
+FIN_TC_KEY = "subshape.fin_tc"
+FIN_CHORD_KEY = "subshape.fin_chord_mm"
+DRAG_KEYS = (CD_AREA_KEY, FIN_TC_KEY, FIN_CHORD_KEY)
 
 ROLES = ("solid", "envelope", "foam", "opening", "mass-item", "thruster", "fin", "drop-weight", "tank", "ignore")
 #: Shipshape roles that have another name here.
@@ -87,6 +91,10 @@ class BodyRole:
     component: str
     role: str
     closed: bool
+    area: float = 0.0                   # m², the measured surface area
+    lo: list = field(default_factory=list)   # m, ship frame: the box of the body
+    hi: list = field(default_factory=list)
+    props: dict = field(default_factory=dict)  # the drag properties of its component (DRAG_KEYS)
 
 
 @dataclass
@@ -258,6 +266,15 @@ def read(cad: Cad, frame: AxisMap | None = None, roles: dict[str, str] | None = 
 
     def ship(p_mm) -> list[float]:
         return (frame.to_ship(p_mm) * 1e-3).tolist()
+
+    for br, cid, _ in refs:
+        b = measured[br.name]
+        corners = np.array([ship([(b.bbox_min, b.bbox_max)[i & 1][0], (b.bbox_min, b.bbox_max)[(i >> 1) & 1][1],
+                                  (b.bbox_min, b.bbox_max)[(i >> 2) & 1][2]]) for i in range(8)])
+        br.area = b.area * 1e-6
+        br.lo, br.hi = corners.min(axis=0).tolist(), corners.max(axis=0).tolist()
+        props = parts[_effective(parts, cid)[1] or cid].props
+        br.props = {k: props[k] for k in DRAG_KEYS if k in props}
 
     volumes: list[Volume] = []
     masses: list[Mass] = []

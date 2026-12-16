@@ -2,7 +2,7 @@
   "id": "subshape",
   "name": "Subshape",
   "version": "0.1.0",
-  "description": "Naval architecture of submerged craft (AUVs, ROVs, submarines) on a SolidCraft assembly: Myring hull and fins, submerged hydrostatics, and buoyancy against depth.",
+  "description": "Naval architecture of submerged craft (AUVs, ROVs, submarines) on a SolidCraft assembly: Myring hull and fins, submerged hydrostatics, buoyancy against depth, drag, speed and endurance.",
   "min_host_version": "0.62.0",
   "updates": {
     "github": "loganrf/subshape"
@@ -267,6 +267,10 @@
             "housing_mm3_per_mpa": {
               "type": "string",
               "title": "Envelope: volume loss (mm³ per MPa)"
+            },
+            "cd_area_m2": {
+              "type": "string",
+              "title": "Appendage: drag area C_D·A (m²)"
             }
           }
         }
@@ -411,6 +415,296 @@
             "draw": {
               "type": "boolean",
               "title": "Make the drawing \"Subshape buoyancy against depth\"",
+              "default": true
+            }
+          }
+        }
+      },
+      {
+        "name": "battery",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "title": "Battery",
+          "x-solidcraft-icon": "icons/battery.svg",
+          "x-solidcraft-field-order": "declared",
+          "description": "The battery of the design (marinekit energy module). Blank values take the chemistry defaults.",
+          "required": [
+            "energy_kwh"
+          ],
+          "properties": {
+            "energy_kwh": {
+              "type": "number",
+              "title": "Energy (kWh, nominal)",
+              "default": 1.0,
+              "exclusiveMinimum": 0
+            },
+            "voltage": {
+              "type": "number",
+              "title": "Voltage (V, nominal)",
+              "default": 14.8,
+              "minimum": 6,
+              "maximum": 1500
+            },
+            "chemistry": {
+              "type": "string",
+              "title": "Chemistry",
+              "enum": [
+                "nmc",
+                "lfp",
+                "lead"
+              ],
+              "default": "nmc"
+            },
+            "dod": {
+              "type": "number",
+              "title": "Usable depth of discharge (%; blank: chemistry default)",
+              "minimum": 10,
+              "maximum": 100
+            },
+            "reserve": {
+              "type": "number",
+              "title": "Energy kept back (%)",
+              "default": 10,
+              "minimum": 0,
+              "maximum": 50
+            },
+            "soh": {
+              "type": "number",
+              "title": "State of health (%)",
+              "default": 100,
+              "minimum": 50,
+              "maximum": 100
+            },
+            "temp_factor": {
+              "type": "number",
+              "title": "Capacity factor for cold (0.5 to 1)",
+              "default": 1.0,
+              "minimum": 0.5,
+              "maximum": 1.0
+            },
+            "eta_bus": {
+              "type": "number",
+              "title": "Bus efficiency (BMS, cables)",
+              "default": 0.98,
+              "minimum": 0.7,
+              "maximum": 1.0
+            },
+            "c_rate": {
+              "type": "number",
+              "title": "Continuous discharge limit (C; blank: chemistry default)",
+              "minimum": 0.05,
+              "maximum": 20
+            },
+            "peukert": {
+              "type": "number",
+              "title": "Peukert exponent (blank: chemistry default)",
+              "minimum": 1.0,
+              "maximum": 1.5
+            },
+            "rated_hours": {
+              "type": "number",
+              "title": "Rated discharge time (h; blank: chemistry default)",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        }
+      },
+      {
+        "name": "thruster",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "title": "Thruster",
+          "x-solidcraft-icon": "icons/thruster.svg",
+          "x-solidcraft-field-order": "declared",
+          "description": "The thrusters that push the craft forward: the built-in Blue Robotics T200 data, or your own table.",
+          "properties": {
+            "source": {
+              "type": "string",
+              "title": "Data",
+              "enum": [
+                "t200-16",
+                "t200-20",
+                "csv"
+              ],
+              "default": "t200-16",
+              "description": "t200-16, t200-20: Blue Robotics T200 at 16 V or 20 V; csv: paste your table"
+            },
+            "count": {
+              "type": "integer",
+              "title": "Thrusters that push forward",
+              "default": 1,
+              "minimum": 1,
+              "maximum": 8
+            },
+            "v_max": {
+              "type": "number",
+              "title": "Advance speed of zero thrust at full power (kn; blank: 7.5 for the T200)",
+              "exclusiveMinimum": 0,
+              "maximum": 40
+            },
+            "csv": {
+              "type": "string",
+              "title": "Thruster table: CSV with a header row; rows on new lines or separated by ;",
+              "x-solidcraft-visible-when": {
+                "field": "source",
+                "eq": "csv"
+              },
+              "description": "Columns: power_w (or power_kw), thrust_kgf (or thrust_n, thrust_kn), rpm (optional). Example: power_w,thrust_kgf;0,0;100,2.1;300,4.6"
+            },
+            "voltage": {
+              "type": "number",
+              "title": "Voltage of the table (V)",
+              "minimum": 0,
+              "x-solidcraft-visible-when": {
+                "field": "source",
+                "eq": "csv"
+              }
+            }
+          }
+        }
+      },
+      {
+        "name": "sub-drag",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "title": "Sub drag",
+          "x-solidcraft-icon": "icons/sub-drag.svg",
+          "x-solidcraft-field-order": "declared",
+          "description": "Drag against speed: hull and fins (ITTC-1957, Hoerner), appendages (subshape.cd_area_m2), margin; sway and heave cross-flow drag.",
+          "properties": {
+            "water": {
+              "type": "string",
+              "title": "Water",
+              "enum": [
+                "design",
+                "fresh",
+                "seawater"
+              ],
+              "default": "design",
+              "description": "design: the water case of the entry Water (seawater if none)"
+            },
+            "depth": {
+              "type": "number",
+              "title": "Depth (m)",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 6500
+            },
+            "speeds": {
+              "type": "string",
+              "title": "Speeds (m/s): a:b:step or a,b,c",
+              "default": "0.25:3:0.25"
+            },
+            "margin_pct": {
+              "type": "number",
+              "title": "Drag margin (%)",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 100
+            },
+            "cdc_hull": {
+              "type": "number",
+              "title": "Hull cross-flow drag coefficient",
+              "default": 1.1,
+              "exclusiveMinimum": 0,
+              "maximum": 3
+            },
+            "cdc_fin": {
+              "type": "number",
+              "title": "Fin cross-flow drag coefficient",
+              "default": 0.56,
+              "exclusiveMinimum": 0,
+              "maximum": 3
+            },
+            "cross_speeds": {
+              "type": "string",
+              "title": "Sway and heave speeds (m/s)",
+              "default": "0.25:1:0.25"
+            },
+            "note": {
+              "type": "boolean",
+              "title": "Show a design note",
+              "default": true
+            },
+            "draw": {
+              "type": "boolean",
+              "title": "Make the drawing \"Subshape drag\"",
+              "default": true
+            }
+          }
+        }
+      },
+      {
+        "name": "sub-performance",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "title": "Sub performance",
+          "x-solidcraft-icon": "icons/sub-performance.svg",
+          "x-solidcraft-field-order": "declared",
+          "description": "Speed, power, endurance and range with the thrusters and the battery of the design; the speed of the least energy per km.",
+          "properties": {
+            "water": {
+              "type": "string",
+              "title": "Water",
+              "enum": [
+                "design",
+                "fresh",
+                "seawater"
+              ],
+              "default": "design",
+              "description": "design: the water case of the entry Water (seawater if none)"
+            },
+            "depth": {
+              "type": "number",
+              "title": "Depth (m)",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 6500
+            },
+            "speeds": {
+              "type": "string",
+              "title": "Speeds (m/s): a:b:step or a,b,c",
+              "default": "0.25:3:0.25"
+            },
+            "hotel_w": {
+              "type": "number",
+              "title": "Hotel load: electronics, sensors, lights (W)",
+              "default": 0,
+              "minimum": 0
+            },
+            "wake": {
+              "type": "number",
+              "title": "Wake fraction w",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 0.9
+            },
+            "thrust_deduction": {
+              "type": "number",
+              "title": "Thrust deduction t",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 0.9
+            },
+            "margin_pct": {
+              "type": "number",
+              "title": "Drag margin (%; blank: the value of Sub drag)",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "note": {
+              "type": "boolean",
+              "title": "Show a design note",
+              "default": true
+            },
+            "draw": {
+              "type": "boolean",
+              "title": "Make the drawing \"Subshape speed and endurance\"",
               "default": true
             }
           }
