@@ -13,7 +13,7 @@ dependencies = [
     "solidcraft>=0.62,<0.66",
     "numpy>=1.24",
     "gsw>=3.6",
-    "marinekit[host] @ git+https://github.com/loganrf/marinekit@fc838ce",
+    "marinekit[host] @ git+https://github.com/loganrf/marinekit@v0.4.0",
 ]
 
 [project.optional-dependencies]
