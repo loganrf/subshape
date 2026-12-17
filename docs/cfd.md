@@ -45,10 +45,24 @@ Spec: UW-50 to UW-53. Python: `subshape.cfd`, commands `cfd-case` and `cfd-impor
   empirical body and fin lift. The moments move from B to the origin of the model. X_uu comes
   from the drag above. The fin control terms (Z_uuds and the others) stay empirical.
 
+## Trial run (REMUS bare hull)
+
+The case runs end to end in openfoam.org 11 (Docker image `openfoam/openfoam11-paraview510:11`,
+4 processors). REMUS Myring hull (L 1.386 m, D 0.191 m), seawater, 1.5 m/s, and alpha 4 degrees:
+
+| Background cells per L | Cells | 1 + k | C_D (frontal) | Z_uw kg/m | M_uw kg | Time |
+| --- | --- | --- | --- | --- | --- | --- |
+| 8 | 94 549 | 1.039 | 0.108 | -13.0 | 22.3 | 45 s |
+| 12 (default) | 221 713 | 1.053 | 0.111 | -11.6 | 22.7 | 2.5 min |
+
+C_D 0.111 is in the band of Prestero's (2001) empirical bare-hull estimates, 0.11 to 0.13 (V-33).
+SIMPLE converges in about 250 iterations. Hoerner's form factor for this L/D is 1.095. The trial
+found one error, now fixed: openfoam.org 11 needs `searchableBox` for the refinement boxes.
+
 ## Not done yet
 
 - V-36 against the SUBOFF data (Groves et al. 1989, Huang et al. 1992): the sources are on hosts
-  that this session cannot reach, and no OpenFOAM run was made here (the Docker image pull was
-  refused). The import is checked with forces made from known derivatives
+  that this session cannot reach. openfoam.org 13 is not tested yet (no image here); the case uses
+  only names that 13 also accepts. The import is checked with forces made from known derivatives
   (`tests/test_v36_cfd.py`), and the plugin against Python (`tests/test_plugin_s3a.py`).
 - Rotating-arm runs (Y_ur, N_ur, Z_uq, M_uq) and propeller models.

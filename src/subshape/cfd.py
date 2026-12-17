@@ -166,8 +166,8 @@ def snappy(s: Setup, d: Domain) -> str:
     return (header("dictionary", "snappyHexMeshDict", "system") +
             "castellatedMesh true;\nsnap            true;\naddLayers       true;\n\n"
             "geometry\n{\n    hull\n    {\n        type triSurfaceMesh;\n        file \"hull.stl\";\n    }\n"
-            f"    near\n    {{\n        type box;\n        min {vec(near[0])};\n        max {vec(near[1])};\n    }}\n"
-            f"    wake\n    {{\n        type box;\n        min {vec(wake[0])};\n        max {vec(wake[1])};\n    }}\n}}\n\n"
+            f"    near\n    {{\n        type searchableBox;\n        min {vec(near[0])};\n        max {vec(near[1])};\n    }}\n"
+            f"    wake\n    {{\n        type searchableBox;\n        min {vec(wake[0])};\n        max {vec(wake[1])};\n    }}\n}}\n\n"
             "castellatedMeshControls\n{\n    maxLocalCells   2000000;\n    maxGlobalCells  20000000;\n"
             "    minRefinementCells 10;\n    nCellsBetweenLevels 3;\n\n"
             "    features\n    (\n        { file \"hull.eMesh\"; level " + str(hi) + "; }\n    );\n\n"
@@ -273,9 +273,9 @@ ALLMESH = """#!/bin/sh
 cd "${0%/*}" || exit 1
 . "$WM_PROJECT_DIR/bin/tools/RunFunctions"
 
-runApplication surfaceFeatures
-runApplication blockMesh
-runApplication snappyHexMesh -overwrite
+runApplication surfaceFeatures || exit 1
+runApplication blockMesh || exit 1
+runApplication snappyHexMesh -overwrite || exit 1
 runApplication checkMesh
 """
 
