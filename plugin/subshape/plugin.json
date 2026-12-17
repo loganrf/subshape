@@ -1122,7 +1122,7 @@
           "title": "Pressure housing",
           "x-solidcraft-icon": "icons/housing.svg",
           "x-solidcraft-field-order": "declared",
-          "description": "Allowable pressure and depth of the bodies with the property subshape.housing: cylinders (with flat-bar ring frames) and spheres by ABS 2025 Section 6, flat end caps by plate formulas.",
+          "description": "Allowable pressure and depth of the bodies with the property subshape.housing: cylinders and cones (with flat-bar ring frames), spheres and dished heads by ABS 2025 Section 6, flat end caps by plate formulas.",
           "properties": {
             "water": {
               "type": "string",

@@ -22,7 +22,7 @@ fins, and gives the submerged hydrostatics and the buoyancy against depth
 thrusters and a battery ([docs/performance.md](docs/performance.md)), the 6-DOF model in the
 Fossen form for a simulator ([docs/dof.md](docs/dof.md)), and the thrust allocation and tether drag
 of an open-frame ROV ([docs/allocation.md](docs/allocation.md)), pressure housing checks by ABS 2025
-Section 6 ([docs/housing.md](docs/housing.md)), and ballast tanks, the equilibrium polygon, diving GM,
+Section 6 for cylinders, cones, spheres and dished heads ([docs/housing.md](docs/housing.md)), and ballast tanks, the equilibrium polygon, diving GM,
 drop weight and flooding with the ABS 2025 stability criteria ([docs/ballast.md](docs/ballast.md)), and a one-phase OpenFOAM case of the hull and fins with the import of its form factor and lift derivatives ([docs/cfd.md](docs/cfd.md)), and one PDF report of all the results ([docs/report.md](docs/report.md)). The plugin has the same
 analyses in the entries **Myring hull**, **Fins**, **Sub role**, **Water**, **Sub hydrostatics**,
 **Sub depth**, **Battery**, **Thruster**, **Sub drag**, **Sub performance**, **Thrust allocation**, **Tether**, **Pressure housing**, **Weight item**, **Ballast tank**, **Loading condition**,

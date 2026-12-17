@@ -1135,7 +1135,7 @@ fn housing_entry(p: &Value) -> Result<Value, PluginError> {
         out.push(housing::check(&h, &w, depth, safety).map_err(|e| invalid("safety", e))?);
     }
     if out.is_empty() {
-        warnings.push(format!("no housing: give a body the property {} (cylinder, sphere or plate)", housing::HOUSING_KEY));
+        warnings.push(format!("no housing: give a body the property {} ({})", housing::HOUSING_KEY, housing::KINDS.join(", ")));
     }
     let gov = out.iter().min_by(|a, b| a["allowable"].as_f64().unwrap_or(f64::INFINITY)
         .partial_cmp(&b["allowable"].as_f64().unwrap_or(f64::INFINITY)).unwrap()).cloned();
