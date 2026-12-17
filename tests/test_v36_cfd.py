@@ -147,3 +147,25 @@ def test_suboff_geometry():
     assert np.ptp(p[:, 0]) == pytest.approx(4.356, abs=1e-3) and 2 * p[:, 1].max() == pytest.approx(0.508, abs=1e-4)
     assert area == pytest.approx(5.998, rel=0.005)
     assert np.einsum("ij,ij->", v0, np.cross(v1, v2)) > 0
+
+
+#: DTMB tow-tank resistance of the bare hull (config. 1, model 5470, tripwire at 5 % of length):
+#: Liu and Huang (1998), CRDKNSWC/HD-1298-11, Table 14. (knots, N)
+TANK_AFF1 = [(5.92, 87.40), (10.00, 242.2), (11.84, 332.9), (13.92, 451.5), (16.00, 576.9), (17.99, 697.0)]
+KNOT = 1852 / 3600
+
+
+def test_v36_suboff_against_the_tank():
+    """V-36: the default case in OpenFOAM gives the bare-hull resistance within 10 % of the tank
+    (the run is not part of CI: its import is kept in tests/data)."""
+    from pathlib import Path
+
+    d = json.loads((Path(__file__).parent / "data" / "v36_suboff_openfoam11.json").read_text())
+    runs = {round(r["speed"] / KNOT, 2): r for r in d["runs"]}
+    errors = []
+    for kn, n in TANK_AFF1:
+        r = runs[kn]
+        errors.append(r["drag"] / n - 1)
+        assert abs(errors[-1]) < 0.10, kn
+        assert r["CT"] == pytest.approx(r["drag"] / (0.5 * d["water"]["rho"] * r["speed"] ** 2 * d["S"]), rel=1e-9)
+    assert -0.08 < float(np.mean(errors)) < 0.0          # 4.7 % low on average (tripwire, water temperature)

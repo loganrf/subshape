@@ -1,0 +1,70 @@
+{
+ "source": "subshape cfd-case + openfoam.org 11 (Docker openfoam/openfoam11-paraview510:11), 4 processors, 17 Dec 2026; subshape cfd-import",
+ "geometry": "subshape.suboff (Groves et al. 1989), default case: 12 background cells per L, surface level 4-5, 3 layers, 214k cells",
+ "water": {
+  "rho": 998.2,
+  "nu": 1.004e-06
+ },
+ "L": 4.3561001016,
+ "S": 5.985650016087387,
+ "runs": [
+  {
+   "speed": 3.0455,
+   "iterations": 233,
+   "drag": 85.71733250869565,
+   "CT": 0.0030935173073975576,
+   "CF_ittc": 0.002859880288177366,
+   "form_factor": 1.0816946849789615,
+   "spread": 0.0005326810653615259
+  },
+  {
+   "speed": 5.1444,
+   "iterations": 231,
+   "drag": 227.5389581478261,
+   "CT": 0.002877977646407533,
+   "CF_ittc": 0.002621591183591841,
+   "form_factor": 1.0977980336600068,
+   "spread": 0.0005622333909037212
+  },
+  {
+   "speed": 6.0911,
+   "iterations": 230,
+   "drag": 311.89888907391304,
+   "CT": 0.002813996021580065,
+   "CF_ittc": 0.002551130331449629,
+   "form_factor": 1.103038910591866,
+   "spread": 0.0005431247302663131
+  },
+  {
+   "speed": 7.1611,
+   "iterations": 229,
+   "drag": 421.510142373913,
+   "CT": 0.0027513742129683725,
+   "CF_ittc": 0.0024862558730975176,
+   "form_factor": 1.1066335700760177,
+   "spread": 0.00033320669156976316
+  },
+  {
+   "speed": 8.2311,
+   "iterations": 228,
+   "drag": 546.9480288695651,
+   "CT": 0.0027022866509453375,
+   "CF_ittc": 0.002432393066209565,
+   "form_factor": 1.1109580472354954,
+   "spread": 0.00020806364403713718
+  },
+  {
+   "speed": 9.2548,
+   "iterations": 227,
+   "drag": 681.1674170434783,
+   "CT": 0.0026620787594320416,
+   "CF_ittc": 0.0023883978818687447,
+   "form_factor": 1.1145876403763857,
+   "spread": 0.00034661082442821294
+  }
+ ],
+ "derivatives": {
+  "form_factor": 1.1024518144864557,
+  "form_factor_runs": 6
+ }
+}
