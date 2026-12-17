@@ -11,11 +11,13 @@ publish = false
 serde_json = "1"
 # The shared host layer and the WIT bindings (https://github.com/loganrf/marinekit). Pin a tag; a
 # new tag comes in a normal PR.
-marinekit-host = { git = "https://github.com/loganrf/marinekit", tag = "v0.4.0" }
+marinekit-host = { git = "https://github.com/loganrf/marinekit", tag = "v0.4.1" }
 
 # Host features: code that only one SolidCraft version needs goes behind a feature named for that
 # version (for example host-0-65), and plugin/hosts.json lists the feature for the version.
 [features]
+# SolidCraft 0.65 and newer: marinekit's stab cuts the whole hull (ballast.rs surfaced states).
+host-0-65 = ["marinekit-host/host-0-65"]
 
 [lib]
 crate-type = ["cdylib"]
