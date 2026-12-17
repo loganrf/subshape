@@ -2,7 +2,7 @@
   "id": "subshape",
   "name": "Subshape",
   "version": "0.1.0",
-  "description": "Naval architecture of submerged craft (AUVs, ROVs, submarines) on a SolidCraft assembly: Myring hull and fins, submerged hydrostatics, buoyancy against depth, drag, speed and endurance.",
+  "description": "Naval architecture of submerged craft (AUVs, ROVs, submarines): Myring hull, submerged hydrostatics, depth, drag, endurance, 6-DOF model, thrusters, housings, ballast, diving and emergency.",
   "min_host_version": "0.62.0",
   "updates": {
     "github": "loganrf/subshape"
@@ -30,7 +30,10 @@
       "drawing.sheet.set",
       "drawing.symbol.define",
       "drawing.symbol.place",
+      "edit.checkpoint",
+      "edit.restore_checkpoint",
       "inspect.measure",
+      "model.faces",
       "model.mesh",
       "note.add",
       "note.list",
@@ -43,10 +46,12 @@
       "sketch.finish",
       "sketch.spline.fit_point",
       "solid.combine",
+      "solid.extrude",
       "solid.loft",
       "solid.move",
       "solid.pattern.circular",
       "solid.revolve",
+      "solid.split_body",
       "storage.get",
       "storage.set",
       "timeline.group"
@@ -627,6 +632,11 @@
               "title": "Sway and heave speeds (m/s)",
               "default": "0.25:1:0.25"
             },
+            "use_cfd": {
+              "type": "boolean",
+              "title": "Use the CFD results of Sub CFD (when kept)",
+              "default": true
+            },
             "note": {
               "type": "boolean",
               "title": "Show a design note",
@@ -698,6 +708,11 @@
               "title": "Drag margin (%; blank: the value of Sub drag)",
               "minimum": 0,
               "maximum": 100
+            },
+            "use_cfd": {
+              "type": "boolean",
+              "title": "Use the CFD results of Sub CFD (when kept)",
+              "default": true
             },
             "note": {
               "type": "boolean",
@@ -778,6 +793,150 @@
               "type": "boolean",
               "title": "Write the JSON and YAML files",
               "default": true
+            },
+            "use_cfd": {
+              "type": "boolean",
+              "title": "Use the CFD results of Sub CFD (when kept)",
+              "default": true
+            },
+            "note": {
+              "type": "boolean",
+              "title": "Show a design note",
+              "default": true
+            }
+          }
+        }
+      },
+      {
+        "name": "sub-cfd",
+        "effect": "edit",
+        "job": true,
+        "input_schema": {
+          "type": "object",
+          "title": "Sub CFD (OpenFOAM)",
+          "x-solidcraft-icon": "icons/sub-cfd.svg",
+          "x-solidcraft-field-order": "declared",
+          "description": "Step case: writes a one-phase OpenFOAM case of the hull and fins to the exports folder. Step import: reads its forces and keeps the form factor and lift for drag and the 6-DOF model.",
+          "properties": {
+            "step": {
+              "type": "string",
+              "title": "Step",
+              "enum": [
+                "case",
+                "import"
+              ],
+              "default": "case"
+            },
+            "name": {
+              "type": "string",
+              "title": "Case folder name",
+              "default": "subshape-openfoam"
+            },
+            "water": {
+              "type": "string",
+              "title": "Water",
+              "enum": [
+                "design",
+                "fresh",
+                "seawater"
+              ],
+              "default": "design",
+              "description": "design: the water case of the entry Water (seawater if none)",
+              "x-solidcraft-visible-when": {
+                "field": "step",
+                "eq": "case"
+              }
+            },
+            "depth": {
+              "type": "number",
+              "title": "Depth (m)",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 6500,
+              "x-solidcraft-visible-when": {
+                "field": "step",
+                "eq": "case"
+              }
+            },
+            "speeds": {
+              "type": "string",
+              "title": "Speeds (m/s; list or start:stop:step)",
+              "default": "1.5",
+              "x-solidcraft-visible-when": {
+                "field": "step",
+                "eq": "case"
+              }
+            },
+            "angles": {
+              "type": "string",
+              "title": "Angles at the design speed (alpha,beta in degrees; ; between pairs)",
+              "default": "",
+              "description": "For the lift derivatives: for example 4,0; 8,0; 0,4; 0,8",
+              "x-solidcraft-visible-when": {
+                "field": "step",
+                "eq": "case"
+              }
+            },
+            "design_speed": {
+              "type": "number",
+              "title": "Design speed (m/s; blank: the highest speed)",
+              "exclusiveMinimum": 0,
+              "maximum": 20,
+              "x-solidcraft-visible-when": {
+                "field": "step",
+                "eq": "case"
+              }
+            },
+            "cells": {
+              "type": "number",
+              "title": "Background cells per hull length",
+              "default": 12,
+              "minimum": 4,
+              "maximum": 100,
+              "x-solidcraft-visible-when": {
+                "field": "step",
+                "eq": "case"
+              }
+            },
+            "iterations": {
+              "type": "integer",
+              "title": "Iterations",
+              "default": 1500,
+              "minimum": 50,
+              "maximum": 100000,
+              "x-solidcraft-visible-when": {
+                "field": "step",
+                "eq": "case"
+              }
+            },
+            "processors": {
+              "type": "integer",
+              "title": "Processors",
+              "default": 1,
+              "minimum": 1,
+              "maximum": 1024,
+              "x-solidcraft-visible-when": {
+                "field": "step",
+                "eq": "case"
+              }
+            },
+            "mesh_study": {
+              "type": "boolean",
+              "title": "Mesh study (coarse and fine meshes at the design speed)",
+              "default": false,
+              "x-solidcraft-visible-when": {
+                "field": "step",
+                "eq": "case"
+              }
+            },
+            "write_files": {
+              "type": "boolean",
+              "title": "Write the files",
+              "default": true,
+              "x-solidcraft-visible-when": {
+                "field": "step",
+                "eq": "case"
+              }
             },
             "note": {
               "type": "boolean",
@@ -993,6 +1152,477 @@
               "default": true
             }
           }
+        }
+      },
+      {
+        "name": "weight-item",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "title": "Weight item",
+          "x-solidcraft-icon": "icons/weight-item.svg",
+          "x-solidcraft-field-order": "declared",
+          "description": "A mass that is not in the design (payload, crew, variable load), in kg at x, y, z (m, ship frame). Conditions name the items on board.",
+          "properties": {
+            "name": {
+              "type": "string",
+              "title": "Name",
+              "minLength": 1
+            },
+            "mass_kg": {
+              "type": "number",
+              "title": "Mass (kg)",
+              "exclusiveMinimum": 0
+            },
+            "x_m": {
+              "type": "number",
+              "title": "x (m, forward)",
+              "default": 0
+            },
+            "y_m": {
+              "type": "number",
+              "title": "y (m, to port)",
+              "default": 0
+            },
+            "z_m": {
+              "type": "number",
+              "title": "z (m, up)",
+              "default": 0
+            },
+            "remove": {
+              "type": "boolean",
+              "title": "Remove it",
+              "default": false,
+              "description": "Take the entry with this name out of the loading data."
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      },
+      {
+        "name": "tank",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "title": "Ballast tank",
+          "x-solidcraft-icon": "icons/tank.svg",
+          "x-solidcraft-field-order": "declared",
+          "description": "A tank: a body with the role tank, or a box (m, ship frame). Kind main (main ballast), trim, compensating or other. Water of the case's density unless you give one.",
+          "properties": {
+            "name": {
+              "type": "string",
+              "title": "Name",
+              "minLength": 1
+            },
+            "kind": {
+              "type": "string",
+              "title": "Kind",
+              "enum": [
+                "main",
+                "trim",
+                "compensating",
+                "other"
+              ],
+              "default": "trim"
+            },
+            "body": {
+              "type": "array",
+              "title": "Tank body (or give a box)",
+              "description": "A closed body with the role tank.",
+              "minItems": 0,
+              "maxItems": 1,
+              "x-solidcraft-selection": {
+                "version": 1,
+                "accept": [
+                  "body"
+                ]
+              }
+            },
+            "box_x_from_m": {
+              "type": "number",
+              "title": "Box x from (m)"
+            },
+            "box_x_to_m": {
+              "type": "number",
+              "title": "Box x to (m)"
+            },
+            "box_y_from_m": {
+              "type": "number",
+              "title": "Box y from (m)"
+            },
+            "box_y_to_m": {
+              "type": "number",
+              "title": "Box y to (m)"
+            },
+            "box_z_from_m": {
+              "type": "number",
+              "title": "Box z from (m)"
+            },
+            "box_z_to_m": {
+              "type": "number",
+              "title": "Box z to (m)"
+            },
+            "density_kg_m3": {
+              "type": "number",
+              "title": "Content density (kg/m³; empty: the water)",
+              "exclusiveMinimum": 0
+            },
+            "remove": {
+              "type": "boolean",
+              "title": "Remove it",
+              "default": false,
+              "description": "Take the entry with this name out of the loading data."
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      },
+      {
+        "name": "condition",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "title": "Loading condition",
+          "x-solidcraft-icon": "icons/condition.svg",
+          "x-solidcraft-field-order": "declared",
+          "description": "The items on board and the tank fills. Main tanks are full under water unless the fills give them.",
+          "properties": {
+            "name": {
+              "type": "string",
+              "title": "Name",
+              "minLength": 1
+            },
+            "items": {
+              "type": "string",
+              "title": "Items (names with commas, all, or none)",
+              "default": "none"
+            },
+            "fills": {
+              "type": "string",
+              "title": "Fills (name percent; name volume m3; with ;)",
+              "default": ""
+            },
+            "remove": {
+              "type": "boolean",
+              "title": "Remove it",
+              "default": false,
+              "description": "Take the entry with this name out of the loading data."
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      },
+      {
+        "name": "compartment",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "title": "Floodable compartment",
+          "x-solidcraft-icon": "icons/compartment.svg",
+          "x-solidcraft-field-order": "declared",
+          "description": "A space that can flood (UW-74): a body, or the buoyant hull cut by a box (m).",
+          "properties": {
+            "name": {
+              "type": "string",
+              "title": "Name",
+              "minLength": 1
+            },
+            "body": {
+              "type": "array",
+              "title": "Compartment body (or give a box)",
+              "description": "A closed body that is the compartment.",
+              "minItems": 0,
+              "maxItems": 1,
+              "x-solidcraft-selection": {
+                "version": 1,
+                "accept": [
+                  "body"
+                ]
+              }
+            },
+            "box_x_from_m": {
+              "type": "number",
+              "title": "Box x from (m)"
+            },
+            "box_x_to_m": {
+              "type": "number",
+              "title": "Box x to (m)"
+            },
+            "box_y_from_m": {
+              "type": "number",
+              "title": "Box y from (m)"
+            },
+            "box_y_to_m": {
+              "type": "number",
+              "title": "Box y to (m)"
+            },
+            "box_z_from_m": {
+              "type": "number",
+              "title": "Box z from (m)"
+            },
+            "box_z_to_m": {
+              "type": "number",
+              "title": "Box z to (m)"
+            },
+            "permeability": {
+              "type": "number",
+              "title": "Permeability",
+              "default": 0.95,
+              "exclusiveMinimum": 0,
+              "maximum": 1
+            },
+            "remove": {
+              "type": "boolean",
+              "title": "Remove it",
+              "default": false,
+              "description": "Take the entry with this name out of the loading data."
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      },
+      {
+        "name": "hatch",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "title": "Hatch",
+          "x-solidcraft-icon": "icons/hatch.svg",
+          "x-solidcraft-field-order": "declared",
+          "description": "A hatch (a downflooding point): the top of its coaming at x, y, z (m, ship frame), for ABS 11/31.7.",
+          "properties": {
+            "name": {
+              "type": "string",
+              "title": "Name",
+              "minLength": 1
+            },
+            "x_m": {
+              "type": "number",
+              "title": "x (m)",
+              "default": 0
+            },
+            "y_m": {
+              "type": "number",
+              "title": "y (m)",
+              "default": 0
+            },
+            "z_m": {
+              "type": "number",
+              "title": "z (m)",
+              "default": 0
+            },
+            "remove": {
+              "type": "boolean",
+              "title": "Remove it",
+              "default": false,
+              "description": "Take the entry with this name out of the loading data."
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      },
+      {
+        "name": "equilibrium-polygon",
+        "effect": "edit",
+        "job": true,
+        "input_schema": {
+          "type": "object",
+          "title": "Equilibrium polygon",
+          "x-solidcraft-icon": "icons/equilibrium-polygon.svg",
+          "x-solidcraft-field-order": "declared",
+          "description": "Each condition's state under water (BG with the free surface) and the polygon of the trim and compensating tanks: can the tanks balance each condition?",
+          "properties": {
+            "water": {
+              "type": "string",
+              "title": "Water",
+              "enum": [
+                "design",
+                "fresh",
+                "seawater"
+              ],
+              "default": "design",
+              "description": "design: the water case of the entry Water (seawater if none)"
+            },
+            "depth": {
+              "type": "number",
+              "title": "Depth (m)",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 6500
+            },
+            "conditions": {
+              "type": "string",
+              "title": "Conditions (names with commas, or all)",
+              "default": "all"
+            },
+            "x_ref_m": {
+              "type": "number",
+              "title": "Moments about x (m; empty: the mean x of B)"
+            },
+            "note": {
+              "type": "boolean",
+              "title": "Show a design note",
+              "default": true
+            },
+            "draw": {
+              "type": "boolean",
+              "title": "Make the drawing",
+              "default": true
+            }
+          },
+          "required": []
+        }
+      },
+      {
+        "name": "diving",
+        "effect": "edit",
+        "job": true,
+        "input_schema": {
+          "type": "object",
+          "title": "Diving",
+          "x-solidcraft-icon": "icons/diving.svg",
+          "x-solidcraft-field-order": "declared",
+          "description": "GM against the fill of the main ballast tanks, from surfaced to dived, with the free surface; hatch heights and the roll check on the surface.",
+          "properties": {
+            "water": {
+              "type": "string",
+              "title": "Water",
+              "enum": [
+                "design",
+                "fresh",
+                "seawater"
+              ],
+              "default": "design",
+              "description": "design: the water case of the entry Water (seawater if none)"
+            },
+            "depth": {
+              "type": "number",
+              "title": "Depth (m)",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 6500
+            },
+            "condition": {
+              "type": "string",
+              "title": "Condition (empty: the first)",
+              "default": ""
+            },
+            "steps": {
+              "type": "integer",
+              "title": "Steps of main tank fill",
+              "default": 10,
+              "minimum": 1,
+              "maximum": 50
+            },
+            "roll_deg": {
+              "type": "number",
+              "title": "Roll in the design sea state (°, ABS 11/31.7)",
+              "minimum": 0,
+              "maximum": 90
+            },
+            "note": {
+              "type": "boolean",
+              "title": "Show a design note",
+              "default": true
+            },
+            "draw": {
+              "type": "boolean",
+              "title": "Make the drawing",
+              "default": true
+            }
+          },
+          "required": []
+        }
+      },
+      {
+        "name": "emergency",
+        "effect": "edit",
+        "job": true,
+        "input_schema": {
+          "type": "object",
+          "title": "Emergency",
+          "x-solidcraft-icon": "icons/emergency.svg",
+          "x-solidcraft-field-order": "declared",
+          "description": "Drop weight released and each compartment flooded (main tanks full): net buoyancy, BG and trim. With a criteria set, the checks of the set.",
+          "properties": {
+            "water": {
+              "type": "string",
+              "title": "Water",
+              "enum": [
+                "design",
+                "fresh",
+                "seawater"
+              ],
+              "default": "design",
+              "description": "design: the water case of the entry Water (seawater if none)"
+            },
+            "depth": {
+              "type": "number",
+              "title": "Depth (m)",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 6500
+            },
+            "condition": {
+              "type": "string",
+              "title": "Condition (empty: the first)",
+              "default": ""
+            },
+            "criteria": {
+              "type": "string",
+              "title": "Criteria set",
+              "default": "none",
+              "description": "none, abs-submersible (ABS UWVS 2025 11/31), abs-auv (19/19, 19/21), or a criteria set as JSON text"
+            },
+            "people": {
+              "type": "integer",
+              "title": "People on board (ABS 11/31.9)",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 200
+            },
+            "cabin_m": {
+              "type": "number",
+              "title": "Interior length of the main cabin (m)",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 100
+            },
+            "passenger": {
+              "type": "boolean",
+              "title": "Passenger submersible (72.5 kg a person)",
+              "default": false
+            },
+            "alpha_deg": {
+              "type": "number",
+              "title": "Largest safe trim angle (°)",
+              "default": 25,
+              "exclusiveMinimum": 0,
+              "maximum": 45
+            },
+            "roll_deg": {
+              "type": "number",
+              "title": "Roll in the design sea state (°, ABS 11/31.7)",
+              "minimum": 0,
+              "maximum": 90
+            },
+            "note": {
+              "type": "boolean",
+              "title": "Show a design note",
+              "default": true
+            }
+          },
+          "required": []
         }
       }
     ],

@@ -16,18 +16,20 @@ one SolidCraft version from each of the last 3 weeks, and at most 3 versions at 
 release has one plugin package for each version. See
 [docs/solidcraft-versions.md](docs/solidcraft-versions.md).
 
-**Status (16 Dec 2026): phase S2.** The `subshape` command makes a Myring hull and
+**Status (17 Dec 2026): phases S3a and S5.** The `subshape` command makes a Myring hull and
 fins, and gives the submerged hydrostatics and the buoyancy against depth
 ([docs/hydrostatics.md](docs/hydrostatics.md)), and the drag, speed, endurance and range with
 thrusters and a battery ([docs/performance.md](docs/performance.md)), the 6-DOF model in the
 Fossen form for a simulator ([docs/dof.md](docs/dof.md)), and the thrust allocation and tether drag
-of an open-frame ROV ([docs/allocation.md](docs/allocation.md)), and pressure housing checks by ABS 2025
-Section 6 ([docs/housing.md](docs/housing.md)). The plugin has the same
+of an open-frame ROV ([docs/allocation.md](docs/allocation.md)), pressure housing checks by ABS 2025
+Section 6 ([docs/housing.md](docs/housing.md)), and ballast tanks, the equilibrium polygon, diving GM,
+drop weight and flooding with the ABS 2025 stability criteria ([docs/ballast.md](docs/ballast.md)), and a one-phase OpenFOAM case of the hull and fins with the import of its form factor and lift derivatives ([docs/cfd.md](docs/cfd.md)). The plugin has the same
 analyses in the entries **Myring hull**, **Fins**, **Sub role**, **Water**, **Sub hydrostatics**,
-**Sub depth**, **Battery**, **Thruster**, **Sub drag**, **Sub performance**, **Thrust allocation**, **Tether**, **Pressure housing** and **Sub 6-DOF model** (it writes JSON and YAML files to
+**Sub depth**, **Battery**, **Thruster**, **Sub drag**, **Sub performance**, **Thrust allocation**, **Tether**, **Pressure housing**, **Weight item**, **Ballast tank**, **Loading condition**,
+**Floodable compartment**, **Hatch**, **Equilibrium polygon**, **Diving**, **Emergency**, **Sub CFD** and **Sub 6-DOF model** (these two write JSON and YAML files to
 the folder that you approve for the plugin at install). The plan is in the "Subshape: specification" document: S1 submerged
-hydrostatics, S2 drag, speed and endurance (release 0.1.0 of the analyses), S3 the 6-DOF model (the one-phase
-OpenFOAM case comes after Shipshape 0.8.0), S4 open-frame ROVs, ballast and diving, and pressure housings.
+hydrostatics, S2 drag, speed and endurance (release 0.1.0 of the analyses), S3 the 6-DOF model and the one-phase
+OpenFOAM case, S4 open-frame ROVs, ballast and diving, and pressure housings.
 
 ## Layout
 

@@ -1,0 +1,6 @@
+{
+  "entry": "compartment",
+  "design": "box-sub.sc",
+  "params": {"name": "Stern", "box_x_from_m": 0.0, "box_x_to_m": 0.5, "permeability": 0.9},
+  "expect": {"reply": {"result": {"saved": "compartment Stern", "compartments": 2}}}
+}

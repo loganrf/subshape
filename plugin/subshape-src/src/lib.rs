@@ -16,7 +16,10 @@
 //! - `thrust-allocation`: the thrust allocation matrix, the force in each direction and the speeds (UW-44, UW-88);
 //! - `housing`: pressure housing checks, classical formulas (UW-80 to UW-84);
 //! - `tether`: the tether drag and the current that the craft holds (UW-35);
-//! - `dof-model`: the 6-DOF model in the Fossen form, as JSON and YAML files (UW-60 to UW-64).
+//! - `dof-model`: the 6-DOF model in the Fossen form, as JSON and YAML files (UW-60 to UW-64);
+//! - `weight-item`, `tank`, `condition`, `compartment`, `hatch`: the loading data (UW-70), kept in
+//!   the design as the marinekit loading document;
+//! - `equilibrium-polygon`, `diving`, `emergency`: ballast, diving and emergency (UW-71 to UW-76).
 //!
 //! `sub-hydro`, `sub-depth` and `sub-performance` also make a drawing each (`sheets`).
 //!
@@ -26,7 +29,9 @@ pub use marinekit_host::{craft, exports};
 pub use marinekit_host::{frame, host, invalid, note, units};
 
 pub mod alloc;
+pub mod ballast;
 pub mod design;
+pub mod cfd;
 pub mod dof;
 pub mod drag;
 pub mod housing;
@@ -42,7 +47,7 @@ use craft::plugin::types::PluginError;
 use exports::craft::plugin::entry::Guest;
 use serde_json::{Value, json};
 
-use crate::host::call;
+use crate::host::{call, num};
 use crate::water::Water;
 
 /// The first words of the note of `about`.
@@ -53,9 +58,13 @@ pub const DEPTH: &str = "Subshape: buoyancy against depth";
 pub const DRAG: &str = "Subshape: drag";
 pub const PERF: &str = "Subshape: speed and endurance";
 pub const DOF: &str = "Subshape: 6-DOF model";
+pub const CFD: &str = "Subshape: OpenFOAM";
 pub const ALLOC: &str = "Subshape: thrust allocation";
 pub const TETHER: &str = "Subshape: tether";
 pub const HOUSING: &str = "Subshape: pressure housings";
+pub const POLYGON: &str = "Subshape: equilibrium polygon";
+pub const DIVING: &str = "Subshape: diving";
+pub const EMERGENCY: &str = "Subshape: emergency";
 /// The folder grant of the manifest for the exported files.
 pub const GRANT: &str = "exports";
 
@@ -77,9 +86,18 @@ impl Guest for Plugin {
             "sub-drag" => sub_drag(&p)?,
             "sub-performance" => sub_performance(&p)?,
             "dof-model" => dof_model(&p)?,
+            "sub-cfd" => sub_cfd(&p)?,
             "thrust-allocation" => thrust_allocation(&p)?,
             "tether" => tether_entry(&p)?,
             "housing" => housing_entry(&p)?,
+            "weight-item" => weight_item(&p)?,
+            "tank" => tank_entry(&p)?,
+            "condition" => condition_entry(&p)?,
+            "compartment" => compartment_entry(&p)?,
+            "hatch" => hatch_entry(&p)?,
+            "equilibrium-polygon" => polygon_entry(&p)?,
+            "diving" => diving_entry(&p)?,
+            "emergency" => emergency_entry(&p)?,
             _ => return Err(invalid("entry", format!("no entry `{entry}`"))),
         };
         Ok(result.to_string())
@@ -108,7 +126,7 @@ fn s<'a>(p: &'a Value, key: &str, default: &'a str) -> &'a str {
 /// The text of the `about` note.
 pub fn about_text() -> String {
     format!("{ABOUT}\nSubshape {} (plugin for submerged craft)\nShared code: marinekit (host layer)\n\
-             Entries: Myring hull, Fins, Sub role, Water, Sub hydrostatics, Sub depth.\n\
+             Entries: hull and fins, hydrostatics, depth, drag, endurance, 6-DOF model, thrusters, housings, ballast, diving, emergency.\n\
              See the README of loganrf/subshape.",
             env!("CARGO_PKG_VERSION"))
 }
@@ -424,8 +442,19 @@ fn drag_model(p: &Value, d: &design::Design) -> Result<drag::DragModel, PluginEr
     let pick = |k: &str, default: f64| -> Result<f64, PluginError> {
         Ok(opt_num(p, k)?.or(kept[k].as_f64()).unwrap_or(default))
     };
-    drag::DragModel::from_bodies(&d.bodies, pick("margin_pct", 0.0)?, pick("cdc_hull", drag::CDC_HULL)?, pick("cdc_fin", drag::CDC_FIN)?)
-        .map_err(|e| invalid("design", e))
+    let mut m = drag::DragModel::from_bodies(&d.bodies, pick("margin_pct", 0.0)?, pick("cdc_hull", drag::CDC_HULL)?,
+                                             pick("cdc_fin", drag::CDC_FIN)?)
+        .map_err(|e| invalid("design", e))?;
+    m.cfd_form_factor = cfd_kept(p)?["form_factor"].as_f64().filter(|x| *x > 0.0);
+    Ok(m)
+}
+
+/// The CFD derivatives that `sub-cfd` kept (UW-52), or null when the entry sets use_cfd off.
+fn cfd_kept(p: &Value) -> Result<Value, PluginError> {
+    if !p["use_cfd"].as_bool().unwrap_or(true) {
+        return Ok(Value::Null);
+    }
+    Ok(stored()?["cfd"]["derivatives"].clone())
 }
 
 fn speeds(p: &Value) -> Result<Vec<f64>, PluginError> {
@@ -624,8 +653,9 @@ fn dof_model(p: &Value) -> Result<Value, PluginError> {
         let v: Vec<[f64; 3]> = mesh.p.iter().map(|q| d.frame.to_ship(*q).map(|x| x * 1e-3)).collect();
         hull.extend(mesh.t.iter().map(|t| [v[t[0] as usize], v[t[1] as usize], v[t[2] as usize]]));
     }
+    let cfd = cfd_kept(p)?;
     let inputs = dof::Inputs { hull, drag: &m, rb: &rb, volume: sm.volume, cb: sm.b, rho, nu, speed, origin,
-                               panels: panels as usize, axis_z: d.axis_z() };
+                               panels: panels as usize, axis_z: d.axis_z(), cfd: &cfd };
     let mut out = dof::model(&inputs).map_err(|e| invalid("design", e))?;
     let mut notes: Vec<Value> = d.warnings.iter().chain(m.warnings.iter()).map(|x| json!(x)).collect();
     if points > 0 {
@@ -666,6 +696,146 @@ fn dof_model(p: &Value) -> Result<Value, PluginError> {
     }
     out["files"] = json!(files);
     Ok(out)
+}
+
+// -- S3a: OpenFOAM case and import --------------------------------------------------------------
+
+fn case_name(p: &Value) -> Result<String, PluginError> {
+    let stem = s(p, "name", "subshape-openfoam").trim().to_string();
+    if stem.is_empty() || stem.len() > 64 || !stem.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err(invalid("name", "use at most 64 letters, digits, - and _ for the folder name"));
+    }
+    Ok(stem)
+}
+
+/// "α,β; α,β" (degrees) as pairs.
+fn angle_pairs(text: &str) -> Result<Vec<[f64; 2]>, PluginError> {
+    let mut out = vec![];
+    for part in text.split([';', '\n']).map(str::trim).filter(|x| !x.is_empty()) {
+        let v: Vec<f64> = part.split([',', ' ']).filter(|x| !x.is_empty()).map(str::parse).collect::<Result<_, _>>()
+            .map_err(|_| invalid("angles", format!("{part:?}: give alpha,beta in degrees")))?;
+        let [a, b] = v[..] else { return Err(invalid("angles", format!("{part:?}: give alpha,beta in degrees"))) };
+        out.push([a, b]);
+    }
+    Ok(out)
+}
+
+/// `sub-cfd`: step `case` writes the one-phase OpenFOAM case (UW-50, UW-51) to the export folder;
+/// step `import` reads its forces, keeps the form factor and lift derivatives for sub-drag,
+/// sub-performance and dof-model (UW-52), and gives the mesh study (UW-53). As `subshape cfd-case`
+/// and `subshape cfd-import`.
+fn sub_cfd(p: &Value) -> Result<Value, PluginError> {
+    let name = case_name(p)?;
+    if s(p, "step", "case") == "import" {
+        let read = |rel: &str| craft::plugin::files::read_file(GRANT, &format!("{name}/{rel}")).map_err(|e| format!("{rel}: {e:?}"));
+        let out = cfd::read_results(&read).map_err(|e| invalid("name", format!(
+            "case {name}: {e}. Write the case with step case first, then run it")))?;
+        let mut out = json!({"case": name, "setup": out["setup"], "runs": out["runs"], "derivatives": out["derivatives"],
+                             "mesh_study": out["mesh_study"], "notes": out["notes"]});
+        store("cfd", json!({"case": name, "derivatives": out["derivatives"]}))?;
+        out["kept"] = json!(true);
+        if p["note"].as_bool().unwrap_or(true) {
+            let d = design::read(None).ok();
+            let (lo, hi) = d.as_ref().map(|d| (d.model_lo, d.model_hi)).unwrap_or(([0.0; 3], [0.0; 3]));
+            note::show(CFD, &cfd_text(&out), lo, hi)?;
+        }
+        return Ok(out);
+    }
+    let w = pick_water(s(p, "water", "design"))?;
+    let depth = depth_of(p)?;
+    let sp = range(s(p, "speeds", "1.5")).map_err(|e| invalid("speeds", e))?;
+    let d = design::read(None)?;
+    let mut q = p.clone();
+    q["use_cfd"] = json!(false);
+    let m = drag_model(&q, &d)?;
+    let (rho, nu) = drag::nu(&w, depth);
+    // B: the centre of the buoyant volume (the case needs no masses).
+    let volume: f64 = d.volumes.iter().map(|v| v.volume).sum();
+    if !(volume > 0.0) {
+        return Err(invalid("design", "the design has no buoyant volume: give bodies a role (solid, envelope, foam ...)"));
+    }
+    let b = [0, 1, 2].map(|k| d.volumes.iter().map(|v| v.volume * v.centre[k]).sum::<f64>() / volume);
+    let names: Vec<String> = m.hull.names.iter().cloned().chain(m.fins.iter().map(|f| f.name.clone())).collect();
+    let mut mesh = marinekit_host::mesh::Mesh { p: vec![], t: vec![] };
+    for name in &names {
+        let b = d.bodies.iter().find(|b| b["name"] == name.as_str());
+        let ext = |k: usize| b.map(|b| num(&b["hi"][k]) - num(&b["lo"][k])).unwrap_or(m.hull.diameter) * 1e3;
+        let one = marinekit_host::mesh::read(name, (ext(1).min(ext(2)) / 100.0).max(0.05))?;
+        mesh.add(&one);
+    }
+    // Case frame: the ship frame (m) with its origin at B.
+    let case = marinekit_host::mesh::Mesh {
+        p: mesh.p.iter().map(|q| { let v = d.frame.to_ship(*q); [0, 1, 2].map(|k| v[k] * 1e-3 - b[k]) }).collect(),
+        t: mesh.t.clone(),
+    };
+    let (lo, hi) = case.bounds();
+    let opt = |k: &str| -> Result<Option<f64>, PluginError> { Ok(opt_num(p, k)?.filter(|v| *v > 0.0)) };
+    let setup = cfd::Setup {
+        name: name.clone(), l: m.hull.length, d: m.hull.diameter, s: case.area(), x_nose: hi[0], x_tail: lo[0], rho, nu,
+        speeds: sp, angles: angle_pairs(s(p, "angles", ""))?, design_speed: opt("design_speed")?,
+        cells: f(p, "cells", 12.0)?, surface_level: [4, 5], layers: 3, iterations: f(p, "iterations", 1500.0)?.round() as u32,
+        processors: f(p, "processors", 1.0)?.round() as u32, mesh_study: p["mesh_study"].as_bool().unwrap_or(false),
+        water: w.name.clone(), volume, bodies: names.clone(),
+    };
+    setup.check().map_err(|(k, e)| invalid(k, e))?;
+    let files = cfd::case_files(&setup, &case.stl("hull"));
+    let write_files = p["write_files"].as_bool().unwrap_or(true);
+    let mut paths = vec![];
+    for (path, data) in &files {
+        let path = format!("{name}/{path}");
+        if write_files {
+            craft::plugin::files::write_file(GRANT, &path, data)?;
+        }
+        paths.push(path);
+    }
+    let plan = cfd::plan(&setup);
+    let mut warnings: Vec<String> = d.warnings.iter().chain(m.warnings.iter()).cloned().collect();
+    if mesh.open_edges() > 0 {
+        warnings.push(format!("the STL has {} open edges: check the hull and fin bodies", mesh.open_edges()));
+    }
+    let out = json!({"case": name, "files": paths, "written": write_files, "setup": setup.to_json(), "meshes": plan.meshes,
+                     "runs": plan.runs, "triangles": case.t.len(), "warnings": warnings});
+    if p["note"].as_bool().unwrap_or(true) {
+        let mut t = format!("{CFD}\nCase folder {name} in the export folder{}.\n", if write_files { "" } else { " (not written)" });
+        t.push_str(&format!("Hull and fins: L {:.3} m, D {:.3} m, S {:.4} m², {} triangles. Origin at B.\n", setup.l, setup.d,
+                            setup.s, case.t.len()));
+        for r in &plan.runs {
+            t.push_str(&format!("{}: {} m/s, alpha {}°, beta {}°, Re {:.3e}\n", r["dir"].as_str().unwrap_or(""), cfd::g(num(&r["speed"])),
+                                cfd::g(num(&r["alpha"])), cfd::g(num(&r["beta"])), num(&r["Re"])));
+        }
+        t.push_str("Run ./Allrun in the case folder with openfoam.org 13, then this entry with step import.\n");
+        for wn in warnings.iter().take(3) {
+            t.push_str(&format!("Warning: {wn}\n"));
+        }
+        note::show(CFD, &t, d.model_lo, d.model_hi)?;
+    }
+    Ok(out)
+}
+
+pub fn cfd_text(out: &Value) -> String {
+    let mut t = format!("{CFD} results ({})\nRun | V m/s | alpha | beta | drag N | lift N | C_T×1000 | 1+k | spread %\n",
+                        out["case"].as_str().unwrap_or(""));
+    for r in out["runs"].as_array().into_iter().flatten() {
+        t.push_str(&format!("{} | {:.2} | {:.1} | {:.1} | {:.3} | {:.3} | {:.3} | {:.3} | {:.1}\n", r["dir"].as_str().unwrap_or(""),
+                            num(&r["speed"]), num(&r["alpha"]), num(&r["beta"]), num(&r["drag"]), num(&r["lift"]),
+                            num(&r["CT"]) * 1e3, num(&r["form_factor"]), num(&r["spread"])));
+    }
+    let dv = &out["derivatives"];
+    let opt = |k: &str| dv[k].as_f64().map(|x| format!("{x:.3}")).unwrap_or_else(|| "-".into());
+    t.push_str(&format!("Kept for drag and 6-DOF: 1+k {}, Z_uw {}, M_uw {}, Y_uv {}, N_uv {} (about B)\n", opt("form_factor"),
+                        opt("Z_uw"), opt("M_uw"), opt("Y_uv"), opt("N_uv")));
+    let ms = &out["mesh_study"];
+    if ms.is_object() {
+        t.push_str(&format!("Mesh study: {}", ms["kind"].as_str().unwrap_or("")));
+        if let Some(e) = ms["error_fine_pct"].as_f64() {
+            t.push_str(&format!(", error {e:.2} % on the fine mesh"));
+        }
+        t.push('\n');
+    }
+    for n in out["notes"].as_array().into_iter().flatten().take(4) {
+        t.push_str(&format!("Note: {}\n", n.as_str().unwrap_or("")));
+    }
+    t
 }
 
 fn g_num(v: &Value) -> f64 {
@@ -990,6 +1160,295 @@ fn housing_entry(p: &Value) -> Result<Value, PluginError> {
             t.push_str(&format!("Warning: {}\n", wn.as_str().unwrap_or("")));
         }
         note::show(HOUSING, &t, d.model_lo, d.model_hi)?;
+    }
+    Ok(r)
+}
+
+// -- ballast, diving and emergency (S5) ---------------------------------------------------------
+
+fn name_of(p: &Value) -> Result<String, PluginError> {
+    p["name"].as_str().map(str::trim).filter(|n| !n.is_empty()).map(String::from).ok_or_else(|| invalid("name", "give a name"))
+}
+
+fn save_loading(doc: Value, what: String) -> Result<Value, PluginError> {
+    marinekit_host::loading::check(&doc).map_err(|e| invalid("name", e))?;
+    marinekit_host::loading::save(&doc)?;
+    let count = |k: &str| doc[k].as_array().map(|a| a.len()).unwrap_or(0);
+    Ok(json!({"saved": what, "items": count("items"), "tanks": count("tanks"), "conditions": count("conditions"),
+              "compartments": count("compartments"), "hatches": doc["downflooding"].as_object().map(|o| o.len()).unwrap_or(0)}))
+}
+
+/// Removes `name` from the list `key` when `remove` is on; returns Some(result) then.
+fn removed(p: &Value, doc: &mut Value, key: &str, what: &str, name: &str) -> Result<Option<Value>, PluginError> {
+    if !p["remove"].as_bool().unwrap_or(false) {
+        return Ok(None);
+    }
+    if !marinekit_host::loading::remove(doc, key, name) {
+        return Err(invalid("name", format!("there is no {what} {name:?}")));
+    }
+    Ok(Some(save_loading(doc.clone(), format!("removed {what} {name}"))?))
+}
+
+/// `weight-item`: a mass (payload, crew) that is not in the design, in kg at x, y, z (m).
+fn weight_item(p: &Value) -> Result<Value, PluginError> {
+    let name = name_of(p)?;
+    let mut doc = marinekit_host::loading::load()?;
+    if let Some(r) = removed(p, &mut doc, "items", "item", &name)? {
+        return Ok(r);
+    }
+    let mass = f(p, "mass_kg", f64::NAN)?;
+    if !(mass > 0.0) {
+        return Err(invalid("mass_kg", "give a mass more than 0"));
+    }
+    let item = json!({"name": name, "group": "deadweight", "mass": mass / 1000.0, "lcg": f(p, "x_m", 0.0)?,
+                      "tcg": f(p, "y_m", 0.0)?, "vcg": f(p, "z_m", 0.0)?});
+    marinekit_host::loading::upsert(&mut doc, "items", item);
+    save_loading(doc, format!("item {name}"))
+}
+
+fn box_of(p: &Value) -> Result<Option<Value>, PluginError> {
+    let mut bx = serde_json::Map::new();
+    for k in ["x", "y", "z"] {
+        match (p[format!("box_{k}_from_m")].as_f64(), p[format!("box_{k}_to_m")].as_f64()) {
+            (Some(a), Some(b)) if b > a => { bx.insert(k.into(), json!([a, b])); }
+            (None, None) => {}
+            _ => return Err(invalid(&format!("box_{k}_to_m"), format!("give both {k} limits, the second larger"))),
+        }
+    }
+    Ok(if bx.is_empty() { None } else { Some(Value::Object(bx)) })
+}
+
+fn body_field(p: &Value) -> Option<String> {
+    match &p["body"] {
+        Value::String(b) if !b.trim().is_empty() => Some(b.trim().to_string()),
+        Value::Array(a) => a.first().and_then(|b| b["name"].as_str().or(b.as_str())).map(String::from),
+        Value::Object(o) => o.get("name").and_then(|b| b.as_str()).map(String::from),
+        _ => None,
+    }
+}
+
+/// `tank`: a ballast tank (kind main, trim, compensating or other): a body (role tank) or a box (m).
+fn tank_entry(p: &Value) -> Result<Value, PluginError> {
+    let name = name_of(p)?;
+    let mut doc = marinekit_host::loading::load()?;
+    if let Some(r) = removed(p, &mut doc, "tanks", "tank", &name)? {
+        return Ok(r);
+    }
+    let kind = s(p, "kind", "trim").to_lowercase();
+    let mut t = json!({"name": name, "kind": kind});
+    ballast::kind_of(&t).map_err(|e| invalid("kind", e))?;
+    if let Some(rho) = p["density_kg_m3"].as_f64().filter(|r| *r > 0.0) {
+        t["density"] = json!(rho / 1000.0);
+    }
+    match (body_field(p), box_of(p)?) {
+        (Some(b), None) => t["body"] = json!(b),
+        (None, Some(bx)) if bx.as_object().map(|o| o.len()) == Some(3) => t["box"] = bx,
+        (None, Some(_)) => return Err(invalid("box_z_to_m", "a Subshape box tank needs x, y and z limits")),
+        (None, None) => return Err(invalid("body", "pick the tank body, or give a box (x, y and z, m)")),
+        (Some(_), Some(_)) => return Err(invalid("body", "give a body or a box, not both")),
+    }
+    marinekit_host::loading::upsert(&mut doc, "tanks", t);
+    save_loading(doc, format!("tank {name}"))
+}
+
+/// `condition`: the items on board and the tank fills (`name percent` or `name volume m3`, with `;`).
+fn condition_entry(p: &Value) -> Result<Value, PluginError> {
+    let name = name_of(p)?;
+    let mut doc = marinekit_host::loading::load()?;
+    if let Some(r) = removed(p, &mut doc, "conditions", "condition", &name)? {
+        return Ok(r);
+    }
+    let text = p["items"].as_str().unwrap_or("none").trim();
+    let items: Vec<Value> = if text.eq_ignore_ascii_case("all") {
+        doc["items"].as_array().into_iter().flatten().map(|i| i["name"].clone()).collect()
+    } else if text.is_empty() || text.eq_ignore_ascii_case("none") {
+        vec![]
+    } else {
+        text.split(',').map(str::trim).filter(|s| !s.is_empty()).map(|s| json!(s)).collect()
+    };
+    let fills = marinekit_host::loading::parse_fills(p["fills"].as_str().unwrap_or("")).map_err(|e| invalid("fills", e))?;
+    marinekit_host::loading::upsert(&mut doc, "conditions", json!({"name": name, "items": items, "fills": fills}));
+    save_loading(doc, format!("condition {name}"))
+}
+
+/// `compartment`: a space that can flood (UW-74): a body, or the buoyant hull cut by a box (m).
+fn compartment_entry(p: &Value) -> Result<Value, PluginError> {
+    let name = name_of(p)?;
+    let mut doc = marinekit_host::loading::load()?;
+    if let Some(r) = removed(p, &mut doc, "compartments", "compartment", &name)? {
+        return Ok(r);
+    }
+    let mut c = json!({"name": name, "permeability": f(p, "permeability", 0.95)?});
+    match (body_field(p), box_of(p)?) {
+        (Some(b), None) => c["body"] = json!(b),
+        (None, Some(bx)) => c["box"] = bx,
+        (None, None) => return Err(invalid("body", "pick the compartment body, or give a box")),
+        (Some(_), Some(_)) => return Err(invalid("body", "give a body or a box, not both")),
+    }
+    marinekit_host::damage::check_compartment(&c).map_err(|e| invalid("permeability", e))?;
+    marinekit_host::loading::upsert(&mut doc, "compartments", c);
+    save_loading(doc, format!("compartment {name}"))
+}
+
+/// `hatch`: a hatch (a downflooding point) at x, y, z (m): the top of its coaming (ABS 11/31.7).
+fn hatch_entry(p: &Value) -> Result<Value, PluginError> {
+    let name = name_of(p)?;
+    let mut doc = marinekit_host::loading::load()?;
+    if !doc["downflooding"].is_object() {
+        doc["downflooding"] = json!({});
+    }
+    if p["remove"].as_bool().unwrap_or(false) {
+        if doc["downflooding"].as_object_mut().unwrap().remove(&name).is_none() {
+            return Err(invalid("name", format!("there is no hatch {name:?}")));
+        }
+        return save_loading(doc, format!("removed hatch {name}"));
+    }
+    doc["downflooding"][&name] = json!([f(p, "x_m", 0.0)?, f(p, "y_m", 0.0)?, f(p, "z_m", 0.0)?]);
+    save_loading(doc, format!("hatch {name}"))
+}
+
+fn rho_of(p: &Value) -> Result<(Water, f64, f64), PluginError> {
+    let w = pick_water(s(p, "water", "design"))?;
+    let depth = depth_of(p)?;
+    let (_, rho) = w.at_depth(depth);
+    Ok((w, depth, rho))
+}
+
+fn condition_names(doc: &Value, p: &Value) -> Vec<String> {
+    let text = p["conditions"].as_str().or(p["condition"].as_str()).unwrap_or("all").trim();
+    if text.is_empty() || text.eq_ignore_ascii_case("all") {
+        doc["conditions"].as_array().into_iter().flatten().filter_map(|c| c["name"].as_str().map(String::from)).collect()
+    } else {
+        text.split(',').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect()
+    }
+}
+
+fn one_condition(doc: &Value, p: &Value) -> Result<String, PluginError> {
+    match p["condition"].as_str().map(str::trim).filter(|c| !c.is_empty()) {
+        Some(c) => Ok(c.to_string()),
+        None => condition_names(doc, &json!({})).into_iter().next().ok_or_else(|| invalid("condition", "the loading data has no conditions")),
+    }
+}
+
+fn opt_f(p: &Value, key: &str) -> Option<f64> {
+    p[key].as_f64().filter(|x| x.is_finite())
+}
+
+/// `equilibrium-polygon` (UW-70, UW-71, UW-88): each condition's state and the polygon.
+fn polygon_entry(p: &Value) -> Result<Value, PluginError> {
+    let (w, depth, rho) = rho_of(p)?;
+    let doc = marinekit_host::loading::load()?;
+    let d = design::read(None)?;
+    let names = condition_names(&doc, p);
+    let mut r = ballast::equilibrium_polygon(&d, &doc, rho, &names, opt_f(p, "x_ref_m"))?;
+    let mut warnings = d.warnings.clone();
+    warnings.extend(r["warnings"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)));
+    r["warnings"] = json!(warnings);
+    r["water"] = w.to_json();
+    r["depth"] = json!(depth);
+    if p["note"].as_bool().unwrap_or(true) {
+        let mut t = format!("{POLYGON}\nWater {} at {depth} m, ρ {rho:.3} kg/m³; moments about x = {:.3} m\n\
+                             Condition | ballast kg | moment kg·m | balanced | BG roll mm | BG pitch mm\n",
+                            w.name, num(&r["polygon"]["x_ref"]));
+        for (pt, st) in r["polygon"]["points"].as_array().into_iter().flatten().zip(r["states"].as_array().into_iter().flatten()) {
+            t.push_str(&format!("{} | {:+.2} | {:+.2} | {} | {:.1} | {:.1}\n", pt["name"].as_str().unwrap_or(""), num(&pt["ballast"]),
+                                num(&pt["moment"]), if pt["inside"] == true { "yes" } else { "NO" }, num(&st["gb_roll"]) * 1e3,
+                                num(&st["gb_pitch"]) * 1e3));
+        }
+        for wn in warnings.iter().take(4) {
+            t.push_str(&format!("Warning: {wn}\n"));
+        }
+        note::show(POLYGON, &t, d.model_lo, d.model_hi)?;
+    }
+    if p["draw"].as_bool().unwrap_or(true) {
+        r["drawing"] = sheets::polygon(&r)?;
+    }
+    Ok(r)
+}
+
+/// `diving` (UW-72): GM against the main tank fill, and the surfaced checks (hatch heights, roll).
+fn diving_entry(p: &Value) -> Result<Value, PluginError> {
+    let (w, depth, rho) = rho_of(p)?;
+    let doc = marinekit_host::loading::load()?;
+    let d = design::read(None)?;
+    let name = one_condition(&doc, p)?;
+    let steps = (f(p, "steps", 10.0)?.round() as usize).clamp(1, 50);
+    let mut r = ballast::diving(&d, &doc, &name, rho, steps)?;
+    r["surface"] = ballast::surface(&d, &doc, &name, rho, 0.0, opt_f(p, "roll_deg"))?;
+    r["water"] = w.to_json();
+    r["depth"] = json!(depth);
+    let mut warnings = d.warnings.clone();
+    warnings.extend(r["warnings"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)));
+    r["warnings"] = json!(warnings);
+    if p["note"].as_bool().unwrap_or(true) {
+        let mut t = format!("{DIVING}\nCondition {name}; water {} (ρ {rho:.3} kg/m³)\nMain tanks % | GM m (BG under water) | heel ° | trim °\n", w.name);
+        for row in r["rows"].as_array().into_iter().flatten() {
+            if row["gm"].is_number() {
+                t.push_str(&format!("{:.0} | {:.4}{} | {:.2} | {:.2}\n", num(&row["main_pct"]), num(&row["gm"]),
+                                    if row["submerged"] == true { " (under water)" } else { "" }, num(&row["heel"]), num(&row["trim_angle"])));
+            }
+        }
+        for (k, h) in r["surface"]["heights"].as_object().into_iter().flatten() {
+            t.push_str(&format!("Hatch {k}: {:.3} m above the water, upright on the surface\n", num(h)));
+        }
+        for wn in warnings.iter().take(4) {
+            t.push_str(&format!("Warning: {wn}\n"));
+        }
+        note::show(DIVING, &t, d.model_lo, d.model_hi)?;
+    }
+    if p["draw"].as_bool().unwrap_or(true) {
+        r["drawing"] = sheets::diving(&r)?;
+    }
+    Ok(r)
+}
+
+/// `emergency` (UW-73 to UW-76): drop weight, each compartment flooded and, with a criteria set,
+/// the checks of the set (the polygon states of all the conditions and the surfaced state too).
+fn emergency_entry(p: &Value) -> Result<Value, PluginError> {
+    let (w, depth, rho) = rho_of(p)?;
+    let doc = marinekit_host::loading::load()?;
+    let d = design::read(None)?;
+    let name = one_condition(&doc, p)?;
+    let mut r = json!({"water": w.to_json(), "depth": depth, "condition": name});
+    r["emergency"] = ballast::emergency_design(&d, &doc, &name, rho)?;
+    let mut warnings = d.warnings.clone();
+    warnings.extend(r["emergency"]["warnings"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)));
+    let crit = s(p, "criteria", "none").trim().to_string();
+    if crit != "none" {
+        let set = ballast::load_set(&crit).map_err(|e| invalid("criteria", e))?;
+        let names = condition_names(&doc, &json!({}));
+        let poly = ballast::equilibrium_polygon(&d, &doc, rho, &names, None)?;
+        r["states"] = poly["states"].clone();
+        r["surface"] = ballast::surface(&d, &doc, &name, rho, 0.0, opt_f(p, "roll_deg"))?;
+        let pp = ballast::People { people: f(p, "people", 0.0)?.max(0.0).round() as u32, cabin: f(p, "cabin_m", 0.0)?,
+                                   passenger: p["passenger"].as_bool().unwrap_or(false), alpha: f(p, "alpha_deg", 25.0)?,
+                                   roll: opt_f(p, "roll_deg") };
+        r["criteria"] = ballast::assess(&set, &r, &pp);
+    }
+    r["warnings"] = json!(warnings);
+    if p["note"].as_bool().unwrap_or(true) {
+        let e = &r["emergency"];
+        let mut t = format!("{EMERGENCY}\nCondition {name} (main tanks full); water {} (ρ {rho:.3} kg/m³)\n", w.name);
+        t.push_str(&format!("Intact: net {:+.2} kg, BG {:.1} mm\n", num(&e["intact"]["net_kg"]), num(&e["intact"]["bg"]) * 1e3));
+        if e["drop"].is_object() {
+            t.push_str(&format!("Drop weight ({:.2} kg) released: net {:+.2} kg, BG {:.1} mm, trim {:+.2}°\n", num(&e["drop"]["released_kg"]),
+                                num(&e["drop"]["net_kg"]), num(&e["drop"]["bg"]) * 1e3, num(&e["drop"]["trim"])));
+        }
+        for x in e["flooded"].as_array().into_iter().flatten().take(6) {
+            t.push_str(&format!("{}: water {:.2} kg, net {:+.2} kg; drop weight released: net {:+.2} kg, {}\n", x["name"].as_str().unwrap_or(""),
+                                num(&x["water_kg"]), num(&x["net_kg"]), num(&x["after_drop"]["net_kg"]),
+                                if x["after_drop"]["goes_up"] == true { "goes up" } else { "does NOT go up" }));
+        }
+        if let Some(c) = r["criteria"].as_object() {
+            t.push_str(&format!("{}\n", c["name"].as_str().unwrap_or("")));
+            for ch in c["checks"].as_array().into_iter().flatten() {
+                t.push_str(&format!("{}: {}\n", ch["id"].as_str().unwrap_or(""), ch["result"].as_str().unwrap_or("")));
+            }
+        }
+        for wn in warnings.iter().take(4) {
+            t.push_str(&format!("Warning: {wn}\n"));
+        }
+        note::show(EMERGENCY, &t, d.model_lo, d.model_hi)?;
     }
     Ok(r)
 }

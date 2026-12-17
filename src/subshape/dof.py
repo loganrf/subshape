@@ -197,7 +197,7 @@ def _y(v) -> str:
 
 def dof_model(points, triangles, drag: DragModel, rb: RigidBody, volume: float, cb: Sequence[float],
               rho: float, speed: float, nu: float, origin: str = "cb", panels: int = 1500,
-              axis_z: float | None = None) -> DofModel:
+              axis_z: float | None = None, cfd: dict | None = None) -> DofModel:
     """The model from the hull mesh (ship frame, m), the drag model, the rigid body, the
     displaced volume and its centre (ship frame), the water and the reference speed (m/s)."""
     notes = []
@@ -269,6 +269,19 @@ def dof_model(points, triangles, drag: DragModel, rb: RigidBody, volume: float, 
             "Z_qdot": -ma[2, 4], "M_wdot": -ma[4, 2], **dq}
     for key in ("Y_uv", "Z_uw", "N_uv", "M_uw"):
         coef[key] = lift["body"][key] + coeff_fin.get(key, 0.0)
+    if cfd:
+        # UW-52: the CFD derivatives (about B) of the hull and fins together replace the
+        # empirical body and fin lift. Moments move to the origin O: M_O = M_B + (r_B − r_O) × F.
+        dx = float((T3 @ (np.asarray(cb) - o))[0])
+        used = []
+        for f_key, m_key, sign in (("Z_uw", "M_uw", -1.0), ("Y_uv", "N_uv", 1.0)):
+            if cfd.get(f_key) is not None and cfd.get(m_key) is not None:
+                coef[f_key] = float(cfd[f_key])
+                coef[m_key] = float(cfd[m_key]) + sign * dx * float(cfd[f_key])
+                used += [f_key, m_key]
+        lift["cfd"] = {k_: cfd[k_] for k_ in ("Z_uw", "M_uw", "Y_uv", "N_uv", "form_factor") if cfd.get(k_) is not None}
+        if used:
+            notes.append(f"{', '.join(used)} from the CFD case in place of the empirical lift")
     for key in ("Y_ur", "N_ur", "Z_uq", "M_uq", "Y_uudr", "N_uudr", "Z_uuds", "M_uuds"):
         if key in coeff_fin:
             coef[key] = coeff_fin[key]
@@ -285,8 +298,11 @@ def _drag_total(drag: DragModel, speed: float, rho: float, nu: float) -> float:
 
     q = 0.5 * rho * speed * speed
     cf = ittc57(speed * drag.hull.length / nu)
-    r = q * cf * hull_form_factor(drag.hull.diameter / drag.hull.length) * drag.hull.area
-    r += sum(q * ittc57(speed * f.chord / nu) * fin_form_factor(f.tc) * f.area for f in drag.fins)
+    if drag.cfd_form_factor:
+        r = q * cf * drag.cfd_form_factor * (drag.hull.area + sum(f.area for f in drag.fins))
+    else:
+        r = q * cf * hull_form_factor(drag.hull.diameter / drag.hull.length) * drag.hull.area
+        r += sum(q * ittc57(speed * f.chord / nu) * fin_form_factor(f.tc) * f.area for f in drag.fins)
     r += sum(q * a.cd_area for a in drag.appendages)
     return r * (1 + drag.margin_pct / 100)
 
@@ -331,16 +347,19 @@ def rigid_body(cad, design) -> RigidBody:
 
 
 def from_design(cad, design, water, depth: float = 0.0, speed: float = 1.5, origin: str = "cb",
-                panels: int = 1500, margin_pct: float = 0.0) -> DofModel:
+                panels: int = 1500, margin_pct: float = 0.0, cfd: dict | None = None) -> DofModel:
+    """``cfd``: the ``derivatives`` of :func:`subshape.cfd.read_results` (UW-52)."""
     from .drag import kinematic_viscosity
     from .hydro import submerged
 
     drag = DragModel.from_design(design, margin_pct=margin_pct)
+    if cfd and cfd.get("form_factor"):
+        drag.cfd_form_factor = float(cfd["form_factor"])
     rho = water.density(depth)
     s = submerged(design.volumes, design.masses, rho)
     pts, tris = hull_mesh(cad, design, drag.hull.names)
     rb = rigid_body(cad, design)
     m = dof_model(pts, tris, drag, rb, s.volume, s.centre_of_buoyancy, rho, speed,
-                  kinematic_viscosity(water, depth), origin, panels, design.axis_z)
+                  kinematic_viscosity(water, depth), origin, panels, design.axis_z, cfd)
     m.notes = drag.warnings + design.warnings + rb.notes + m.notes
     return m

@@ -152,7 +152,7 @@ mod tests {
         let p_draw = (2.0 * p + 12.0) / b.eta_bus;
         assert!((b.endurance(p_draw / 1000.0) / hand - 1.0).abs() < 5e-3);
         let m = DragModel { hull: Hull { length: 1.2, diameter: 0.15, area: 0.5, names: vec![] }, fins: vec![], appendages: vec![],
-                            margin_pct: 0.0, cdc_hull: CDC_HULL, cdc_fin: CDC_FIN, warnings: vec![] };
+                            margin_pct: 0.0, cdc_hull: CDC_HULL, cdc_fin: CDC_FIN, warnings: vec![], cfd_form_factor: None };
         let v = speed_at_power(&m, &th, p, 1025.0, 1.19e-6, 0.0, 0.0).unwrap();
         assert!((2.0 * th.thrust_at(v, p) / m.total(v, 1025.0, 1.19e-6).unwrap() - 1.0).abs() < 1e-6);
     }

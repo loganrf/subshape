@@ -1,5 +1,5 @@
 """The ``subshape`` command line (S1: hull generator, submerged hydrostatics, depth budget; S2: drag,
-speed and endurance)."""
+speed and endurance; later phases add their commands)."""
 
 from __future__ import annotations
 
@@ -147,7 +147,20 @@ def _drag_model(cad, args):
     from .drag import DragModel
 
     d = _read(cad, args)
-    return d, DragModel.from_design(d, margin_pct=args.margin, cdc_hull=args.cdc_hull, cdc_fin=args.cdc_fin)
+    m = DragModel.from_design(d, margin_pct=args.margin, cdc_hull=args.cdc_hull, cdc_fin=args.cdc_fin)
+    cfd = _cfd(args)
+    if cfd and cfd.get("form_factor"):
+        m.cfd_form_factor = float(cfd["form_factor"])
+    return d, m
+
+
+def _cfd(args) -> dict | None:
+    """The derivatives of a cfd-import result (UW-52), when --cfd gives one."""
+    path = getattr(args, "cfd", None)
+    if not path:
+        return None
+    data = json.loads(Path(path).read_text())
+    return data.get("derivatives", data)
 
 
 def cmd_drag(args) -> int:
@@ -211,7 +224,7 @@ def cmd_dof(args) -> int:
     with _open(args.design, [args.out, args.yaml]) as cad:
         d = _read(cad, args)
         m = from_design(cad, d, w, depth=args.depth, speed=args.speed, origin=args.ref, panels=args.panels,
-                        margin_pct=args.margin)
+                        margin_pct=args.margin, cfd=_cfd(args))
     _dump(args.out, m.as_dict())
     if args.yaml:
         Path(args.yaml).write_text(m.to_yaml() + "\n")
@@ -281,7 +294,86 @@ def cmd_housing(args) -> int:
     return 0
 
 
+def cmd_cfd_case(args) -> int:
+    from . import cfd
+
+    w = _water(args.water)
+    angles = [[float(x) for x in a.split(",")] for a in (args.angle or [])]
+    with _open(args.design, [args.folder]) as cad:
+        d = _read(cad, args)
+        s, stl = cfd.setup_from_design(cad, d, w, args.depth, _range(args.speeds), angles, name=Path(args.folder).name,
+                                       design_speed=args.design_speed, cells=args.cells, iterations=args.iterations,
+                                       processors=args.processors, mesh_study=args.mesh_study)
+    files = cfd.write_case(args.folder, cfd.case_files(s, stl))
+    print(f"  wrote {len(files)} files to {args.folder}: L {s.L:.4f} m, S {s.S:.4f} m², ρ {s.rho:.3f} kg/m³", file=sys.stderr)
+    return 0
+
+
+def cmd_cfd_import(args) -> int:
+    from . import cfd
+
+    r = cfd.read_results(args.folder)
+    _dump(args.out, r)
+    for x in r["runs"]:
+        print(f"  {x['dir']}: drag {x['drag']:.3f} N, C_T {x['CT']:.5f}, 1+k {x['form_factor']:.3f}, "
+              f"Z {x['fossen']['Z']:+.3f} N, M {x['fossen']['M']:+.3f} N·m", file=sys.stderr)
+    dv = r["derivatives"]
+    print("  " + ", ".join(f"{k} {v:.4g}" for k, v in dv.items() if isinstance(v, float)), file=sys.stderr)
+    if r["mesh_study"]:
+        ms = r["mesh_study"]
+        print(f"  mesh study: R {ms['R']}, {ms['kind']}", file=sys.stderr)
+    for n in r["notes"]:
+        print(f"  note: {n}", file=sys.stderr)
+    return 0 if r["runs"] else 1
+
+
+def cmd_ballast(args) -> int:
+    from . import ballast
+
+    w = _water(args.water)
+    data = json.loads(Path(args.loading).read_text())
+    rho = w.density(args.depth)
+    names = [args.condition] if args.condition else [c["name"] for c in data.get("conditions", [])]
+    with _open(args.design, [args.out, args.loading]) as cad:
+        d = _read(cad, args)
+        out: dict = {"water": w.as_dict(), "density": rho, "design": d.as_dict(), "warnings": list(d.warnings)}
+        poly = ballast.equilibrium_polygon(cad, d, data, rho, names, x_ref=args.x_ref)
+        out.update(states=poly["states"], polygon=poly["polygon"])
+        out["warnings"] += poly["warnings"]
+        has_main = any(ballast.kind_of(t) == "main" for t in data.get("tanks", []))
+        if has_main and not args.no_diving:
+            out["diving"] = {n: ballast.diving(cad, d, data, n, rho, steps=args.steps) for n in names}
+            for r in out["diving"].values():
+                out["warnings"] += [f"{r['name']}: {x}" for x in r["warnings"]]
+        worst = min(poly["states"], key=lambda s: min(s["gb_roll"], s["gb_pitch"]))["name"]
+        out["emergency"] = ballast.emergency_design(cad, d, data, args.condition or worst, rho)
+        out["warnings"] += out["emergency"]["warnings"]
+        out["surface"] = ballast.surface(cad, d, data, args.condition or names[0], rho, main=0.0, roll_deg=args.roll)
+    if args.criteria:
+        out["criteria"] = ballast.assess(args.criteria, out, people=args.people, cabin_length=args.cabin,
+                                         passenger=args.passenger, alpha_deg=args.alpha, roll_deg=args.roll)
+    _dump(args.out, out)
+    for p in out["polygon"]["points"]:
+        print(f"  {p['name']}: ballast {p['ballast']:+.2f} kg, moment {p['moment']:+.2f} kg·m about x "
+              f"{out['polygon']['x_ref']:.3f} m: {'in' if p['inside'] else 'NOT in'} the polygon", file=sys.stderr)
+    for s in out["states"]:
+        print(f"  {s['name']}: BG {s['bg'] * 1e3:.1f} mm, with free surface roll {s['gb_roll'] * 1e3:.1f} mm, "
+              f"pitch {s['gb_pitch'] * 1e3:.1f} mm", file=sys.stderr)
+    if out["emergency"].get("drop"):
+        print(f"  drop weight released: net {out['emergency']['drop']['net_kg']:+.2f} kg", file=sys.stderr)
+    for e in out["emergency"]["flooded"]:
+        print(f"  {e['name']}: net {e['net_kg']:+.2f} kg; with the drop weight released {e['after_drop']['net_kg']:+.2f} kg",
+              file=sys.stderr)
+    if "criteria" in out:
+        for c in out["criteria"]["checks"]:
+            print(f"  {c['id']}: {c['result']}", file=sys.stderr)
+    for n in out["warnings"]:
+        print(f"  note: {n}", file=sys.stderr)
+    return 0 if out.get("criteria", {}).get("ok", True) else 1
+
+
 def _drag_args(q) -> None:
+    q.add_argument("--cfd", help="a cfd-import result (JSON): its form factor replaces Hoerner's (UW-52)")
     q.add_argument("--depth", type=float, default=0.0, help="depth for the water density, m")
     q.add_argument("--margin", type=float, default=0.0, help="drag margin, percent (UW-33)")
     q.add_argument("--cdc-hull", type=float, default=1.1, help="hull cross-flow drag coefficient")
@@ -365,6 +457,7 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--panels", type=int, default=1500, help="about this many hull panels")
     q.add_argument("--margin", type=float, default=0.0, help="drag margin, percent")
     q.add_argument("--yaml", help="also write the model as YAML")
+    q.add_argument("--cfd", help="a cfd-import result (JSON): its form factor and lift derivatives (UW-52)")
     q.set_defaults(fn=cmd_dof)
 
     q = sub.add_parser("allocation", help="thrust allocation, force in each direction, speeds, tether drag (UW-44, UW-35)")
@@ -388,6 +481,40 @@ def main(argv: list[str] | None = None) -> int:
     q.add_argument("--depth", type=float, default=100.0, help="the depth to check, m")
     q.add_argument("--safety", type=float, default=1.5, help="safety factor for flat plates (not in ABS Section 6)")
     q.set_defaults(fn=cmd_housing)
+
+    q = sub.add_parser("cfd-case", help="a one-phase OpenFOAM case for the hull and fins (UW-50, UW-51, UW-53)")
+    _common(q)
+    q.add_argument("folder", help="the case folder to write")
+    q.add_argument("--depth", type=float, default=0.0, help="depth for the water density, m")
+    q.add_argument("--speeds", default="1,1.5,2", help="speeds, m/s (a:b:step or a,b,c)")
+    q.add_argument("--angle", action="append", help="alpha,beta (degrees) at the design speed; more than once")
+    q.add_argument("--design-speed", type=float, help="m/s, for the angles and the mesh study (default the top speed)")
+    q.add_argument("--cells", type=float, default=12.0, help="background cubes per hull length")
+    q.add_argument("--iterations", type=int, default=1500)
+    q.add_argument("--processors", type=int, default=1)
+    q.add_argument("--mesh-study", action="store_true", help="add a coarse and a fine mesh at the design speed")
+    q.set_defaults(fn=cmd_cfd_case)
+
+    q = sub.add_parser("cfd-import", help="forces, form factor and lift derivatives of a CFD case (UW-52, UW-53)")
+    q.add_argument("folder")
+    q.add_argument("--out", help="JSON result (give it to drag, performance and dof with --cfd)")
+    q.set_defaults(fn=cmd_cfd_import)
+
+    q = sub.add_parser("ballast", help="tanks, equilibrium polygon, diving GM, drop weight, flooding, criteria (UW-70 to UW-76)")
+    _common(q)
+    q.add_argument("loading", help="loading JSON: items, tanks (with kind), conditions, compartments, downflooding")
+    q.add_argument("--condition", help="one condition (default: all)")
+    q.add_argument("--depth", type=float, default=0.0, help="depth for the water density, m")
+    q.add_argument("--x-ref", type=float, help="the station (m) for the moments; default the mean x of B")
+    q.add_argument("--steps", type=int, default=10, help="steps of main tank fill for the diving curve")
+    q.add_argument("--no-diving", action="store_true", help="no diving curve (it floats the craft at each step)")
+    q.add_argument("--criteria", help="abs-submersible, abs-auv, or a JSON file (UW-75, UW-76)")
+    q.add_argument("--people", type=int, default=0, help="people on board, for ABS 11/31.9")
+    q.add_argument("--cabin", type=float, default=0.0, help="interior length of the main cabin, m (ABS 11/31.9)")
+    q.add_argument("--passenger", action="store_true", help="passenger submersible: 72.5 kg a person")
+    q.add_argument("--alpha", type=float, default=25.0, help="the largest safe trim angle, degrees (ABS 11/31.9)")
+    q.add_argument("--roll", type=float, help="the roll (degrees) in the design sea state, for ABS 11/31.7")
+    q.set_defaults(fn=cmd_ballast)
 
     q = sub.add_parser("water", help="pressure and density against depth for a water case (UW-21)")
     q.add_argument("--water", help="fresh, seawater, or S,T")

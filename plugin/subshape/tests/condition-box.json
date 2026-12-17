@@ -1,0 +1,6 @@
+{
+  "entry": "condition",
+  "design": "box-sub.sc",
+  "params": {"name": "Full", "items": "all", "fills": "Comp 50"},
+  "expect": {"reply": {"result": {"saved": "condition Full", "conditions": 4}}}
+}

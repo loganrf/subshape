@@ -25,6 +25,7 @@
     "commands:component",
     "commands:construct",
     "commands:drawing",
+    "commands:edit",
     "commands:inspect",
     "commands:model",
     "commands:note",

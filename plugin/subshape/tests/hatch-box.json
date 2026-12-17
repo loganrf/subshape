@@ -1,0 +1,6 @@
+{
+  "entry": "hatch",
+  "design": "box-sub.sc",
+  "params": {"name": "Aft hatch", "x_m": 1.0, "y_m": 0, "z_m": 1.0},
+  "expect": {"reply": {"result": {"saved": "hatch Aft hatch", "hatches": 2}}}
+}
