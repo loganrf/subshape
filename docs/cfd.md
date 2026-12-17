@@ -62,25 +62,33 @@ found one error, now fixed: openfoam.org 11 needs `searchableBox` for the refine
 ## V-36: SUBOFF bare hull (AFF-1)
 
 Geometry: `subshape.suboff` (Groves, Huang and Chang 1989): L 4.356 m, D 0.508 m, S 5.986 m².
-Fresh water, rho 998.2 kg/m³, nu 1.004e-6 m²/s. openfoam.org 11, the default case (12 background
-cells per L, surface level 4 to 5, 3 layers), 4 processors.
+Fresh water, rho 998.2 kg/m³, nu 1.004e-6 m²/s (20 °C; the report does not give the tank
+temperature). openfoam.org 11, the default case (12 background cells per L, surface level 4 to 5,
+3 layers, 214k cells), 4 processors, about 4 minutes for each speed.
 
-| V m/s | Cells | Drag N | C_T x 1000 | 1 + k | ITTC-1957 x Hoerner (1.071) N |
+Tank data: Liu and Huang (1998), CRDKNSWC/HD-1298-11 (DTIC ADA359226), Table 14, configuration 1
+(bare hull, DTMB model 5470, tripwire at 5 % of the length).
+
+| Speed kn | Tank N | CFD N | Difference | C_T x 1000 (CFD) | 1 + k (CFD) |
 | --- | --- | --- | --- | --- | --- |
-| 3.051 | 214k | 86.0 | 3.09 | 1.082 | 85.2 |
-| 6.096 | 214k | 312.4 | 2.81 | 1.103 | 303 |
-| 9.152 | 214k | 667.1 | 2.67 | 1.114 | 641 |
+| 5.92 | 87.40 | 85.7 | -1.9 % | 3.09 | 1.082 |
+| 10.00 | 242.2 | 227.5 | -6.1 % | 2.88 | 1.098 |
+| 11.84 | 332.9 | 311.9 | -6.3 % | 2.81 | 1.103 |
+| 13.92 | 451.5 | 421.5 | -6.6 % | 2.75 | 1.107 |
+| 16.00 | 576.9 | 546.9 | -5.2 % | 2.70 | 1.111 |
+| 17.99 | 697.0 | 681.2 | -2.3 % | 2.66 | 1.115 |
 
-Mesh study at 6.096 m/s: coarse 106k cells 340.3 N, medium 312.4 N, fine 491k cells 304.8 N;
-monotonic convergence (R 0.27). A finer surface (level 5 to 6, 5 layers, 583k cells) gives 310.6 N.
-The runs converge in about 230 SIMPLE iterations; the medium mesh takes about 5 minutes for each speed.
+**V-36 is met** with a band of 10 %: the CFD is 4.7 % low on average. Part of the difference can
+be the tripwire (not modelled) and the water temperature (colder water gives more drag).
+`tests/test_v36_cfd.py` checks the kept import (`tests/data/v36_suboff_openfoam11.json`) against
+the table; CI does not run OpenFOAM.
 
-**Status: not closed.** The towing-tank values that papers quote from Liu and Huang (1998) (102.3 N
-at 3.051 m/s to 821.1 N at 9.152 m/s) are for AFF-8, the fully appended model, not the bare hull.
-Two papers say so (Guo et al., JMSE 2023, 11, 1206, Table 3; Marine Propulsors 2017, TA2-4, Table 5).
-The bare-hull values are in the report itself (DTIC ADA359226), which DTIC does not serve to this
-session. Our bare hull is 20 % below AFF-8, and 1 to 4 % above the ITTC-1957 line with Hoerner's
-form factor. To close V-36: put the AFF-1 values from the report in `tests/test_v36_cfd.py`.
+Mesh study at 6.096 m/s: coarse 106k cells 340.3 N, medium 214k cells 312.4 N, fine 491k cells
+304.8 N; monotonic convergence (R 0.27). A finer surface (level 5 to 6, 5 layers, 583k cells) gives
+310.6 N. So a finer mesh does not close the gap.
+
+Note: the tank values that papers often quote for "SUBOFF" (102.3 N to 821.1 N) are configuration 8,
+the fully appended model, in the same table.
 
 ## Not done yet
 
