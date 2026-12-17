@@ -132,3 +132,18 @@ def test_drag_with_the_cfd_form_factor():
     cf = ittc57(2.0 * L / nu)
     assert r.hull == pytest.approx(0.5 * rho * 4 * cf * 1.2 * (5.98 + 0.1)) and r.fins == 0
     assert r.total != base.total
+
+
+def test_suboff_geometry():
+    """The SUBOFF bare hull of V-36: Groves et al. (1989). L 4.356 m, D 0.508 m, S 5.998 m² (as quoted
+    with the hull, Table 1 of the Brodogradnja SUBOFF paper)."""
+    from subshape import suboff
+
+    for x in (3.333333, 10.645833, 13.979167):          # the parts meet with no step
+        assert suboff.radius_ft(x - 1e-7) == pytest.approx(suboff.radius_ft(x + 1e-7), abs=1e-6)
+    p, t = suboff.mesh()
+    v0, v1, v2 = p[t[:, 0]], p[t[:, 1]], p[t[:, 2]]
+    area = 0.5 * np.linalg.norm(np.cross(v1 - v0, v2 - v0), axis=1).sum()
+    assert np.ptp(p[:, 0]) == pytest.approx(4.356, abs=1e-3) and 2 * p[:, 1].max() == pytest.approx(0.508, abs=1e-4)
+    assert area == pytest.approx(5.998, rel=0.005)
+    assert np.einsum("ij,ij->", v0, np.cross(v1, v2)) > 0

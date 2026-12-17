@@ -59,11 +59,33 @@ C_D 0.111 is in the band of Prestero's (2001) empirical bare-hull estimates, 0.1
 SIMPLE converges in about 250 iterations. Hoerner's form factor for this L/D is 1.095. The trial
 found one error, now fixed: openfoam.org 11 needs `searchableBox` for the refinement boxes.
 
+## V-36: SUBOFF bare hull (AFF-1)
+
+Geometry: `subshape.suboff` (Groves, Huang and Chang 1989): L 4.356 m, D 0.508 m, S 5.986 m².
+Fresh water, rho 998.2 kg/m³, nu 1.004e-6 m²/s. openfoam.org 11, the default case (12 background
+cells per L, surface level 4 to 5, 3 layers), 4 processors.
+
+| V m/s | Cells | Drag N | C_T x 1000 | 1 + k | ITTC-1957 x Hoerner (1.071) N |
+| --- | --- | --- | --- | --- | --- |
+| 3.051 | 214k | 86.0 | 3.09 | 1.082 | 85.2 |
+| 6.096 | 214k | 312.4 | 2.81 | 1.103 | 303 |
+| 9.152 | 214k | 667.1 | 2.67 | 1.114 | 641 |
+
+Mesh study at 6.096 m/s: coarse 106k cells 340.3 N, medium 312.4 N, fine 491k cells 304.8 N;
+monotonic convergence (R 0.27). A finer surface (level 5 to 6, 5 layers, 583k cells) gives 310.6 N.
+The runs converge in about 230 SIMPLE iterations; the medium mesh takes about 5 minutes for each speed.
+
+**Status: not closed.** The towing-tank values that papers quote from Liu and Huang (1998) (102.3 N
+at 3.051 m/s to 821.1 N at 9.152 m/s) are for AFF-8, the fully appended model, not the bare hull.
+Two papers say so (Guo et al., JMSE 2023, 11, 1206, Table 3; Marine Propulsors 2017, TA2-4, Table 5).
+The bare-hull values are in the report itself (DTIC ADA359226), which DTIC does not serve to this
+session. Our bare hull is 20 % below AFF-8, and 1 to 4 % above the ITTC-1957 line with Hoerner's
+form factor. To close V-36: put the AFF-1 values from the report in `tests/test_v36_cfd.py`.
+
 ## Not done yet
 
-- V-36 against the SUBOFF data (Groves et al. 1989, Huang et al. 1992): the sources are on hosts
-  that this session cannot reach.
 - A run in openfoam.org 13: not tested here (no image). The dictionaries are the same as
-  Shipshape's (also tested on 11 only). The import is checked with forces made from known derivatives
+  Shipshape's (also tested on 11 only).
+- The import is checked with forces made from known derivatives
   (`tests/test_v36_cfd.py`), and the plugin against Python (`tests/test_plugin_s3a.py`).
 - Rotating-arm runs (Y_ur, N_ur, Z_uq, M_uq) and propeller models.
