@@ -1,0 +1,6 @@
+{
+  "entry": "sub-report",
+  "design": "auv.sc",
+  "params": {"speeds": "0.5:2:0.5", "write_files": false},
+  "expect": {"reply": {"result": {"written": false}}}
+}

@@ -25,11 +25,14 @@
       "construct.plane.offset",
       "drawing.create",
       "drawing.delete",
+      "drawing.export",
       "drawing.list",
       "drawing.open",
+      "drawing.sheet.add",
       "drawing.sheet.set",
       "drawing.symbol.define",
       "drawing.symbol.place",
+      "drawing.symbol.placed.delete",
       "edit.checkpoint",
       "edit.restore_checkpoint",
       "inspect.measure",
@@ -1119,7 +1122,7 @@
           "title": "Pressure housing",
           "x-solidcraft-icon": "icons/housing.svg",
           "x-solidcraft-field-order": "declared",
-          "description": "Allowable pressure and depth of the bodies with the property subshape.housing: cylinders (with flat-bar ring frames) and spheres by ABS 2025 Section 6, flat end caps by plate formulas.",
+          "description": "Allowable pressure and depth of the bodies with the property subshape.housing: cylinders and cones (with flat-bar ring frames), spheres and dished heads by ABS 2025 Section 6, flat end caps by plate formulas.",
           "properties": {
             "water": {
               "type": "string",
@@ -1623,6 +1626,68 @@
             }
           },
           "required": []
+        }
+      },
+      {
+        "name": "sub-report",
+        "effect": "edit",
+        "job": true,
+        "input_schema": {
+          "type": "object",
+          "title": "Sub report (PDF)",
+          "x-solidcraft-icon": "icons/sub-report.svg",
+          "x-solidcraft-field-order": "declared",
+          "description": "One PDF of all the results: a cover sheet with a summary, then the drawing of each analysis that the design has data for. Writes the PDF to the exports folder.",
+          "properties": {
+            "name": {
+              "type": "string",
+              "title": "File name (no extension)",
+              "default": "subshape-report"
+            },
+            "water": {
+              "type": "string",
+              "title": "Water",
+              "enum": [
+                "design",
+                "fresh",
+                "seawater"
+              ],
+              "default": "design",
+              "description": "design: the water case of the entry Water (seawater if none)"
+            },
+            "depth": {
+              "type": "number",
+              "title": "Depth (m)",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 6500
+            },
+            "speeds": {
+              "type": "string",
+              "title": "Speeds for drag and endurance (m/s; list or start:stop:step)",
+              "default": "0.25:3:0.25"
+            },
+            "criteria": {
+              "type": "string",
+              "title": "Criteria for the emergency checks",
+              "enum": [
+                "none",
+                "abs-submersible",
+                "abs-auv"
+              ],
+              "default": "none"
+            },
+            "write_files": {
+              "type": "boolean",
+              "title": "Write the PDF",
+              "default": true
+            },
+            "note": {
+              "type": "boolean",
+              "title": "Show a design note",
+              "default": true
+            }
+          }
         }
       }
     ],

@@ -94,6 +94,18 @@ pub fn box_fill(name: &str, bx: &Value, f: f64, rho: f64, kind: &str) -> Result<
 }
 
 /// The marinekit hull of the design's buoyant bodies, for floating and cuts.
+/// Runs a cut analysis and, when it fails, puts the model back as it was. A failed cut search
+/// (for example a vessel that is nearly awash) can stop with the hull cut, and the next analysis
+/// in the same run would then measure the cut pieces.
+fn guarded<T>(f: impl FnOnce() -> Result<T, PluginError>) -> Result<T, PluginError> {
+    let cp = host::checkpoint()?;
+    let r = f();
+    if r.is_err() {
+        host::restore(&cp, false)?;
+    }
+    r
+}
+
 pub fn hull_of(d: &Design, rho: f64) -> Hull {
     let bodies: Vec<String> = d.volumes.iter().filter(|v| v.volume > 0.0).map(|v| v.name.clone()).collect();
     Hull { bodies, frame: d.frame, density: rho / 1000.0, midship_x: None, lpp: None,
@@ -115,7 +127,7 @@ fn body_fill(d: &Design, name: &str, body: &str, how: &Value, rho: f64, kind: &s
     let doc = json!({"items": [], "tanks": [{"name": name, "body": body, "density": rho / 1000.0}],
                      "conditions": [{"name": "fill", "items": [], "fills": {name: f * 100.0}}],
                      "compartments": [], "damage_cases": [], "downflooding": {}, "weather": {}});
-    let r = loading::evaluate(&doc, &hull_of(d, rho), "fill")?;
+    let r = guarded(|| loading::evaluate(&doc, &hull_of(d, rho), "fill"))?;
     let l = &r["lines"][0];
     let rho_t = rho / 1000.0;
     Ok(Fill { name: name.into(), kind: kind.into(), capacity: cap, volume: num(&l["mass"]) / rho_t, density: rho,
@@ -404,7 +416,7 @@ pub fn surface(d: &Design, doc: &Value, name: &str, rho: f64, main: f64, roll: O
     }
     let hull = hull_of(d, rho);
     let x_ref = (d.lo[0] + d.hi[0]) / 2.0;
-    let fl = stab::equilibrium(&hull, m / 1000.0, g, Some(x_ref * 1e3), true)?;
+    let fl = guarded(|| stab::equilibrium(&hull, m / 1000.0, g, Some(x_ref * 1e3), true))?;
     let gm = num(&fl["gmt"]);
     out["draft"] = fl["draft"].clone();
     out["heel"] = fl["heel"].clone();
@@ -428,7 +440,7 @@ pub fn surface(d: &Design, doc: &Value, name: &str, rho: f64, main: f64, roll: O
             }
             heels.push(r);
             let gk = [g[0], g[1], g[2] + fsm_t / m];
-            let c = stab::gz_curve(&hull, m / 1000.0, gk, &heels, &pts, Some(x_ref * 1e3), true, |_| {})?;
+            let c = guarded(|| stab::gz_curve(&hull, m / 1000.0, gk, &heels, &pts, Some(x_ref * 1e3), true, |_| {}))?;
             let mut fo = serde_json::Map::new();
             for (k, a) in c.flooding {
                 fo.insert(k, match a { Some(a) if a <= r + 1e-9 => json!(a), _ => Value::Null });

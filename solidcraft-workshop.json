@@ -5,7 +5,7 @@
   "kind": "plugin",
   "version": "0.1.0",
   "licence": "MIT",
-  "min_app_version": "0.65.0",
+  "min_app_version": "0.66.0",
   "summary": "Naval architecture of submerged craft (AUVs, ROVs, submarines): buoyancy, trim, stability, drag and endurance. Early skeleton.",
   "description": "WORKSHOP.md",
   "category": "other",

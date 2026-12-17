@@ -68,7 +68,8 @@ REVERSE_KEY = "subshape.reverse_pct"
 #: Pressure housings (subshape.housing): see subshape.housing.
 HOUSING_KEYS = ("subshape.housing", "subshape.wall_mm", "subshape.frame_spacing_mm", "subshape.edge",
                 "subshape.material", "subshape.yield_mpa", "subshape.e_gpa", "subshape.nu",
-                "subshape.frame_web_mm", "subshape.frame_depth_mm", "subshape.frame_side", "subshape.compartment_mm")
+                "subshape.frame_web_mm", "subshape.frame_depth_mm", "subshape.frame_side", "subshape.compartment_mm",
+                "subshape.small_diameter_mm", "subshape.flange_mm", "subshape.crown_radius_mm", "subshape.knuckle_radius_mm")
 DRAG_KEYS = (CD_AREA_KEY, FIN_TC_KEY, FIN_CHORD_KEY, THRUSTER_KEY, THRUST_AXIS_KEY, REVERSE_KEY) + HOUSING_KEYS
 
 ROLES = ("solid", "envelope", "foam", "opening", "mass-item", "thruster", "fin", "drop-weight", "tank", "ignore")

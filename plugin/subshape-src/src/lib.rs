@@ -39,6 +39,7 @@ pub mod hull;
 pub mod hydro;
 pub mod panel;
 pub mod perf;
+pub mod report;
 pub mod sheets;
 pub mod water;
 pub mod water_table;
@@ -65,6 +66,7 @@ pub const HOUSING: &str = "Subshape: pressure housings";
 pub const POLYGON: &str = "Subshape: equilibrium polygon";
 pub const DIVING: &str = "Subshape: diving";
 pub const EMERGENCY: &str = "Subshape: emergency";
+pub const REPORT_NOTE: &str = "Subshape: report";
 /// The folder grant of the manifest for the exported files.
 pub const GRANT: &str = "exports";
 
@@ -98,6 +100,7 @@ impl Guest for Plugin {
             "equilibrium-polygon" => polygon_entry(&p)?,
             "diving" => diving_entry(&p)?,
             "emergency" => emergency_entry(&p)?,
+            "sub-report" => report::make(&p)?,
             _ => return Err(invalid("entry", format!("no entry `{entry}`"))),
         };
         Ok(result.to_string())
@@ -1132,7 +1135,7 @@ fn housing_entry(p: &Value) -> Result<Value, PluginError> {
         out.push(housing::check(&h, &w, depth, safety).map_err(|e| invalid("safety", e))?);
     }
     if out.is_empty() {
-        warnings.push(format!("no housing: give a body the property {} (cylinder, sphere or plate)", housing::HOUSING_KEY));
+        warnings.push(format!("no housing: give a body the property {} ({})", housing::HOUSING_KEY, housing::KINDS.join(", ")));
     }
     let gov = out.iter().min_by(|a, b| a["allowable"].as_f64().unwrap_or(f64::INFINITY)
         .partial_cmp(&b["allowable"].as_f64().unwrap_or(f64::INFINITY)).unwrap()).cloned();

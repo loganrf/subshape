@@ -11,7 +11,7 @@ Subshape does naval architecture of submerged craft (AUVs, ROVs and small submar
 exact B-rep of a SolidCraft assembly. [Shipshape](https://github.com/loganrf/shipshape) does
 surface craft. Both use the shared host layer in [marinekit](https://github.com/loganrf/marinekit).
 
-**Supported SolidCraft versions:** 0.62 and 0.65 (Subshape 0.1.0). Subshape supports at least
+**Supported SolidCraft versions:** 0.62 and 0.66 (Subshape 0.1.0). Subshape supports at least
 one SolidCraft version from each of the last 3 weeks, and at most 3 versions at a time. Each
 release has one plugin package for each version. See
 [docs/solidcraft-versions.md](docs/solidcraft-versions.md).
@@ -22,11 +22,11 @@ fins, and gives the submerged hydrostatics and the buoyancy against depth
 thrusters and a battery ([docs/performance.md](docs/performance.md)), the 6-DOF model in the
 Fossen form for a simulator ([docs/dof.md](docs/dof.md)), and the thrust allocation and tether drag
 of an open-frame ROV ([docs/allocation.md](docs/allocation.md)), pressure housing checks by ABS 2025
-Section 6 ([docs/housing.md](docs/housing.md)), and ballast tanks, the equilibrium polygon, diving GM,
-drop weight and flooding with the ABS 2025 stability criteria ([docs/ballast.md](docs/ballast.md)), and a one-phase OpenFOAM case of the hull and fins with the import of its form factor and lift derivatives ([docs/cfd.md](docs/cfd.md)). The plugin has the same
+Section 6 for cylinders, cones, spheres and dished heads ([docs/housing.md](docs/housing.md)), and ballast tanks, the equilibrium polygon, diving GM,
+drop weight and flooding with the ABS 2025 stability criteria ([docs/ballast.md](docs/ballast.md)), and a one-phase OpenFOAM case of the hull and fins with the import of its form factor and lift derivatives ([docs/cfd.md](docs/cfd.md)), and one PDF report of all the results ([docs/report.md](docs/report.md)). The plugin has the same
 analyses in the entries **Myring hull**, **Fins**, **Sub role**, **Water**, **Sub hydrostatics**,
 **Sub depth**, **Battery**, **Thruster**, **Sub drag**, **Sub performance**, **Thrust allocation**, **Tether**, **Pressure housing**, **Weight item**, **Ballast tank**, **Loading condition**,
-**Floodable compartment**, **Hatch**, **Equilibrium polygon**, **Diving**, **Emergency**, **Sub CFD** and **Sub 6-DOF model** (these two write JSON and YAML files to
+**Floodable compartment**, **Hatch**, **Equilibrium polygon**, **Diving**, **Emergency**, **Sub report**, **Sub CFD** and **Sub 6-DOF model** (these three write files to
 the folder that you approve for the plugin at install). The plan is in the "Subshape: specification" document: S1 submerged
 hydrostatics, S2 drag, speed and endurance (release 0.1.0 of the analyses), S3 the 6-DOF model and the one-phase
 OpenFOAM case, S4 open-frame ROVs, ballast and diving, and pressure housings.
@@ -47,7 +47,7 @@ OpenFOAM case, S4 open-frame ROVs, ballast and diving, and pressure housings.
 ```
 pip install -e '.[test]'
 rustup target add wasm32-unknown-unknown   # and install wasm-tools
-plugin/build.sh 0.65.0
+plugin/build.sh 0.66.0
 solidcraft plugin test plugin/subshape --require-cases
 python -m pytest -q
 ```
