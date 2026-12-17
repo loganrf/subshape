@@ -1,0 +1,6 @@
+{
+  "entry": "sub-cfd",
+  "design": "auv.sc",
+  "params": {"step": "case", "speeds": "1, 1.5", "angles": "4,0; 0,4", "write_files": false, "note": true},
+  "expect": {"reply": {"result": {"written": false}}}
+}

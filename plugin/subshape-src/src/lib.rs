@@ -31,6 +31,7 @@ pub use marinekit_host::{frame, host, invalid, note, units};
 pub mod alloc;
 pub mod ballast;
 pub mod design;
+pub mod cfd;
 pub mod dof;
 pub mod drag;
 pub mod housing;
@@ -57,6 +58,7 @@ pub const DEPTH: &str = "Subshape: buoyancy against depth";
 pub const DRAG: &str = "Subshape: drag";
 pub const PERF: &str = "Subshape: speed and endurance";
 pub const DOF: &str = "Subshape: 6-DOF model";
+pub const CFD: &str = "Subshape: OpenFOAM";
 pub const ALLOC: &str = "Subshape: thrust allocation";
 pub const TETHER: &str = "Subshape: tether";
 pub const HOUSING: &str = "Subshape: pressure housings";
@@ -84,6 +86,7 @@ impl Guest for Plugin {
             "sub-drag" => sub_drag(&p)?,
             "sub-performance" => sub_performance(&p)?,
             "dof-model" => dof_model(&p)?,
+            "sub-cfd" => sub_cfd(&p)?,
             "thrust-allocation" => thrust_allocation(&p)?,
             "tether" => tether_entry(&p)?,
             "housing" => housing_entry(&p)?,
@@ -439,8 +442,19 @@ fn drag_model(p: &Value, d: &design::Design) -> Result<drag::DragModel, PluginEr
     let pick = |k: &str, default: f64| -> Result<f64, PluginError> {
         Ok(opt_num(p, k)?.or(kept[k].as_f64()).unwrap_or(default))
     };
-    drag::DragModel::from_bodies(&d.bodies, pick("margin_pct", 0.0)?, pick("cdc_hull", drag::CDC_HULL)?, pick("cdc_fin", drag::CDC_FIN)?)
-        .map_err(|e| invalid("design", e))
+    let mut m = drag::DragModel::from_bodies(&d.bodies, pick("margin_pct", 0.0)?, pick("cdc_hull", drag::CDC_HULL)?,
+                                             pick("cdc_fin", drag::CDC_FIN)?)
+        .map_err(|e| invalid("design", e))?;
+    m.cfd_form_factor = cfd_kept(p)?["form_factor"].as_f64().filter(|x| *x > 0.0);
+    Ok(m)
+}
+
+/// The CFD derivatives that `sub-cfd` kept (UW-52), or null when the entry sets use_cfd off.
+fn cfd_kept(p: &Value) -> Result<Value, PluginError> {
+    if !p["use_cfd"].as_bool().unwrap_or(true) {
+        return Ok(Value::Null);
+    }
+    Ok(stored()?["cfd"]["derivatives"].clone())
 }
 
 fn speeds(p: &Value) -> Result<Vec<f64>, PluginError> {
@@ -639,8 +653,9 @@ fn dof_model(p: &Value) -> Result<Value, PluginError> {
         let v: Vec<[f64; 3]> = mesh.p.iter().map(|q| d.frame.to_ship(*q).map(|x| x * 1e-3)).collect();
         hull.extend(mesh.t.iter().map(|t| [v[t[0] as usize], v[t[1] as usize], v[t[2] as usize]]));
     }
+    let cfd = cfd_kept(p)?;
     let inputs = dof::Inputs { hull, drag: &m, rb: &rb, volume: sm.volume, cb: sm.b, rho, nu, speed, origin,
-                               panels: panels as usize, axis_z: d.axis_z() };
+                               panels: panels as usize, axis_z: d.axis_z(), cfd: &cfd };
     let mut out = dof::model(&inputs).map_err(|e| invalid("design", e))?;
     let mut notes: Vec<Value> = d.warnings.iter().chain(m.warnings.iter()).map(|x| json!(x)).collect();
     if points > 0 {
@@ -681,6 +696,146 @@ fn dof_model(p: &Value) -> Result<Value, PluginError> {
     }
     out["files"] = json!(files);
     Ok(out)
+}
+
+// -- S3a: OpenFOAM case and import --------------------------------------------------------------
+
+fn case_name(p: &Value) -> Result<String, PluginError> {
+    let stem = s(p, "name", "subshape-openfoam").trim().to_string();
+    if stem.is_empty() || stem.len() > 64 || !stem.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err(invalid("name", "use at most 64 letters, digits, - and _ for the folder name"));
+    }
+    Ok(stem)
+}
+
+/// "α,β; α,β" (degrees) as pairs.
+fn angle_pairs(text: &str) -> Result<Vec<[f64; 2]>, PluginError> {
+    let mut out = vec![];
+    for part in text.split([';', '\n']).map(str::trim).filter(|x| !x.is_empty()) {
+        let v: Vec<f64> = part.split([',', ' ']).filter(|x| !x.is_empty()).map(str::parse).collect::<Result<_, _>>()
+            .map_err(|_| invalid("angles", format!("{part:?}: give alpha,beta in degrees")))?;
+        let [a, b] = v[..] else { return Err(invalid("angles", format!("{part:?}: give alpha,beta in degrees"))) };
+        out.push([a, b]);
+    }
+    Ok(out)
+}
+
+/// `sub-cfd`: step `case` writes the one-phase OpenFOAM case (UW-50, UW-51) to the export folder;
+/// step `import` reads its forces, keeps the form factor and lift derivatives for sub-drag,
+/// sub-performance and dof-model (UW-52), and gives the mesh study (UW-53). As `subshape cfd-case`
+/// and `subshape cfd-import`.
+fn sub_cfd(p: &Value) -> Result<Value, PluginError> {
+    let name = case_name(p)?;
+    if s(p, "step", "case") == "import" {
+        let read = |rel: &str| craft::plugin::files::read_file(GRANT, &format!("{name}/{rel}")).map_err(|e| format!("{rel}: {e:?}"));
+        let out = cfd::read_results(&read).map_err(|e| invalid("name", format!(
+            "case {name}: {e}. Write the case with step case first, then run it")))?;
+        let mut out = json!({"case": name, "setup": out["setup"], "runs": out["runs"], "derivatives": out["derivatives"],
+                             "mesh_study": out["mesh_study"], "notes": out["notes"]});
+        store("cfd", json!({"case": name, "derivatives": out["derivatives"]}))?;
+        out["kept"] = json!(true);
+        if p["note"].as_bool().unwrap_or(true) {
+            let d = design::read(None).ok();
+            let (lo, hi) = d.as_ref().map(|d| (d.model_lo, d.model_hi)).unwrap_or(([0.0; 3], [0.0; 3]));
+            note::show(CFD, &cfd_text(&out), lo, hi)?;
+        }
+        return Ok(out);
+    }
+    let w = pick_water(s(p, "water", "design"))?;
+    let depth = depth_of(p)?;
+    let sp = range(s(p, "speeds", "1.5")).map_err(|e| invalid("speeds", e))?;
+    let d = design::read(None)?;
+    let mut q = p.clone();
+    q["use_cfd"] = json!(false);
+    let m = drag_model(&q, &d)?;
+    let (rho, nu) = drag::nu(&w, depth);
+    // B: the centre of the buoyant volume (the case needs no masses).
+    let volume: f64 = d.volumes.iter().map(|v| v.volume).sum();
+    if !(volume > 0.0) {
+        return Err(invalid("design", "the design has no buoyant volume: give bodies a role (solid, envelope, foam ...)"));
+    }
+    let b = [0, 1, 2].map(|k| d.volumes.iter().map(|v| v.volume * v.centre[k]).sum::<f64>() / volume);
+    let names: Vec<String> = m.hull.names.iter().cloned().chain(m.fins.iter().map(|f| f.name.clone())).collect();
+    let mut mesh = marinekit_host::mesh::Mesh { p: vec![], t: vec![] };
+    for name in &names {
+        let b = d.bodies.iter().find(|b| b["name"] == name.as_str());
+        let ext = |k: usize| b.map(|b| num(&b["hi"][k]) - num(&b["lo"][k])).unwrap_or(m.hull.diameter) * 1e3;
+        let one = marinekit_host::mesh::read(name, (ext(1).min(ext(2)) / 100.0).max(0.05))?;
+        mesh.add(&one);
+    }
+    // Case frame: the ship frame (m) with its origin at B.
+    let case = marinekit_host::mesh::Mesh {
+        p: mesh.p.iter().map(|q| { let v = d.frame.to_ship(*q); [0, 1, 2].map(|k| v[k] * 1e-3 - b[k]) }).collect(),
+        t: mesh.t.clone(),
+    };
+    let (lo, hi) = case.bounds();
+    let opt = |k: &str| -> Result<Option<f64>, PluginError> { Ok(opt_num(p, k)?.filter(|v| *v > 0.0)) };
+    let setup = cfd::Setup {
+        name: name.clone(), l: m.hull.length, d: m.hull.diameter, s: case.area(), x_nose: hi[0], x_tail: lo[0], rho, nu,
+        speeds: sp, angles: angle_pairs(s(p, "angles", ""))?, design_speed: opt("design_speed")?,
+        cells: f(p, "cells", 12.0)?, surface_level: [4, 5], layers: 3, iterations: f(p, "iterations", 1500.0)?.round() as u32,
+        processors: f(p, "processors", 1.0)?.round() as u32, mesh_study: p["mesh_study"].as_bool().unwrap_or(false),
+        water: w.name.clone(), volume, bodies: names.clone(),
+    };
+    setup.check().map_err(|(k, e)| invalid(k, e))?;
+    let files = cfd::case_files(&setup, &case.stl("hull"));
+    let write_files = p["write_files"].as_bool().unwrap_or(true);
+    let mut paths = vec![];
+    for (path, data) in &files {
+        let path = format!("{name}/{path}");
+        if write_files {
+            craft::plugin::files::write_file(GRANT, &path, data)?;
+        }
+        paths.push(path);
+    }
+    let plan = cfd::plan(&setup);
+    let mut warnings: Vec<String> = d.warnings.iter().chain(m.warnings.iter()).cloned().collect();
+    if mesh.open_edges() > 0 {
+        warnings.push(format!("the STL has {} open edges: check the hull and fin bodies", mesh.open_edges()));
+    }
+    let out = json!({"case": name, "files": paths, "written": write_files, "setup": setup.to_json(), "meshes": plan.meshes,
+                     "runs": plan.runs, "triangles": case.t.len(), "warnings": warnings});
+    if p["note"].as_bool().unwrap_or(true) {
+        let mut t = format!("{CFD}\nCase folder {name} in the export folder{}.\n", if write_files { "" } else { " (not written)" });
+        t.push_str(&format!("Hull and fins: L {:.3} m, D {:.3} m, S {:.4} m², {} triangles. Origin at B.\n", setup.l, setup.d,
+                            setup.s, case.t.len()));
+        for r in &plan.runs {
+            t.push_str(&format!("{}: {} m/s, alpha {}°, beta {}°, Re {:.3e}\n", r["dir"].as_str().unwrap_or(""), cfd::g(num(&r["speed"])),
+                                cfd::g(num(&r["alpha"])), cfd::g(num(&r["beta"])), num(&r["Re"])));
+        }
+        t.push_str("Run ./Allrun in the case folder with openfoam.org 13, then this entry with step import.\n");
+        for wn in warnings.iter().take(3) {
+            t.push_str(&format!("Warning: {wn}\n"));
+        }
+        note::show(CFD, &t, d.model_lo, d.model_hi)?;
+    }
+    Ok(out)
+}
+
+pub fn cfd_text(out: &Value) -> String {
+    let mut t = format!("{CFD} results ({})\nRun | V m/s | alpha | beta | drag N | lift N | C_T×1000 | 1+k | spread %\n",
+                        out["case"].as_str().unwrap_or(""));
+    for r in out["runs"].as_array().into_iter().flatten() {
+        t.push_str(&format!("{} | {:.2} | {:.1} | {:.1} | {:.3} | {:.3} | {:.3} | {:.3} | {:.1}\n", r["dir"].as_str().unwrap_or(""),
+                            num(&r["speed"]), num(&r["alpha"]), num(&r["beta"]), num(&r["drag"]), num(&r["lift"]),
+                            num(&r["CT"]) * 1e3, num(&r["form_factor"]), num(&r["spread"])));
+    }
+    let dv = &out["derivatives"];
+    let opt = |k: &str| dv[k].as_f64().map(|x| format!("{x:.3}")).unwrap_or_else(|| "-".into());
+    t.push_str(&format!("Kept for drag and 6-DOF: 1+k {}, Z_uw {}, M_uw {}, Y_uv {}, N_uv {} (about B)\n", opt("form_factor"),
+                        opt("Z_uw"), opt("M_uw"), opt("Y_uv"), opt("N_uv")));
+    let ms = &out["mesh_study"];
+    if ms.is_object() {
+        t.push_str(&format!("Mesh study: {}", ms["kind"].as_str().unwrap_or("")));
+        if let Some(e) = ms["error_fine_pct"].as_f64() {
+            t.push_str(&format!(", error {e:.2} % on the fine mesh"));
+        }
+        t.push('\n');
+    }
+    for n in out["notes"].as_array().into_iter().flatten().take(4) {
+        t.push_str(&format!("Note: {}\n", n.as_str().unwrap_or("")));
+    }
+    t
 }
 
 fn g_num(v: &Value) -> f64 {

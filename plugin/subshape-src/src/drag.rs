@@ -79,6 +79,9 @@ pub struct DragModel {
     pub cdc_hull: f64,
     pub cdc_fin: f64,
     pub warnings: Vec<String>,
+    /// (1 + k) from a CFD case (entry sub-cfd, UW-52): the hull and fins together have the friction
+    /// drag C_F,ITTC(Re_L)·(1 + k) on their wetted area, in place of Hoerner's form factors.
+    pub cfd_form_factor: Option<f64>,
 }
 
 fn n(v: &Value) -> f64 {
@@ -160,7 +163,7 @@ impl DragModel {
                 }
             }
         }
-        let m = DragModel { hull, fins, appendages, margin_pct, cdc_hull, cdc_fin, warnings };
+        let m = DragModel { hull, fins, appendages, margin_pct, cdc_hull, cdc_fin, warnings, cfd_form_factor: None };
         m.check()?;
         Ok(m)
     }
@@ -186,11 +189,18 @@ impl DragModel {
         let q = 0.5 * rho * speed * speed;
         let re = speed * self.hull.length / nu;
         let cf = ittc57(re)?;
-        let cd_hull = cf * hull_form_factor(self.hull.diameter / self.hull.length);
-        let r_hull = q * cd_hull * self.hull.area;
-        let mut r_fins = 0.0;
-        for f in &self.fins {
-            r_fins += q * ittc57(speed * f.chord / nu)? * fin_form_factor(f.tc) * f.area;
+        let (cd_hull, r_hull, mut r_fins);
+        if let Some(ff) = self.cfd_form_factor.filter(|x| *x > 0.0) {
+            cd_hull = cf * ff;
+            r_hull = q * cd_hull * (self.hull.area + self.fins.iter().map(|f| f.area).sum::<f64>());
+            r_fins = 0.0;
+        } else {
+            cd_hull = cf * hull_form_factor(self.hull.diameter / self.hull.length);
+            r_hull = q * cd_hull * self.hull.area;
+            r_fins = 0.0;
+            for f in &self.fins {
+                r_fins += q * ittc57(speed * f.chord / nu)? * fin_form_factor(f.tc) * f.area;
+            }
         }
         let r_app: f64 = self.appendages.iter().map(|(_, a)| q * a).sum();
         let base = r_hull + r_fins + r_app;
@@ -250,7 +260,7 @@ mod tests {
     fn remus_bare_hull_in_the_prestero_band() {
         // V-33 (see tests/test_v33_drag.py): Myring REMUS L 1.386 m, D 0.191 m, S 0.72709 m².
         let m = DragModel { hull: Hull { length: 1.386, diameter: 0.191, area: 0.7270867, names: vec![] }, fins: vec![],
-                            appendages: vec![], margin_pct: 0.0, cdc_hull: CDC_HULL, cdc_fin: CDC_FIN, warnings: vec![] };
+                            appendages: vec![], margin_pct: 0.0, cdc_hull: CDC_HULL, cdc_fin: CDC_FIN, warnings: vec![], cfd_form_factor: None };
         let (rho, nu) = nu(&Water::fresh(), 0.0);
         let r = m.total(1.5, rho, nu).unwrap();
         let cd = r / (0.5 * rho * 2.25 * 0.0285);

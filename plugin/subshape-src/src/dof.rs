@@ -144,6 +144,8 @@ pub struct Inputs<'a> {
     pub origin: &'a str,
     pub panels: usize,
     pub axis_z: f64,
+    /// The `derivatives` of a CFD case (entry sub-cfd, UW-52), or null.
+    pub cfd: &'a Value,
 }
 
 fn mat(a: &M6) -> Value {
@@ -246,6 +248,30 @@ pub fn model(i: &Inputs) -> Result<Value, String> {
     for key in ["Y_uv", "Z_uw", "N_uv", "M_uw"] {
         c[key] = json!(body[key].as_f64().unwrap_or(0.0) + fins[key].as_f64().unwrap_or(0.0));
     }
+    let mut lift = json!({"body": body, "fins": fins});
+    if i.cfd.is_object() {
+        // UW-52: the CFD derivatives (about B) of the hull and fins together replace the empirical
+        // body and fin lift. Moments move to the origin O: M_O = M_B + (r_B − r_O) × F.
+        let dx = i.cb[0] - o[0];
+        let mut used = vec![];
+        for (fk, mk, sign) in [("Z_uw", "M_uw", -1.0), ("Y_uv", "N_uv", 1.0)] {
+            if let (Some(fv), Some(mv)) = (i.cfd[fk].as_f64(), i.cfd[mk].as_f64()) {
+                c[fk] = json!(fv);
+                c[mk] = json!(mv + sign * dx * fv);
+                used.extend([fk, mk]);
+            }
+        }
+        let mut own = json!({});
+        for k in ["Z_uw", "M_uw", "Y_uv", "N_uv", "form_factor"] {
+            if !i.cfd[k].is_null() {
+                own[k] = i.cfd[k].clone();
+            }
+        }
+        lift["cfd"] = own;
+        if !used.is_empty() {
+            notes.push(format!("{} from the CFD case in place of the empirical lift", used.join(", ")));
+        }
+    }
     for key in ["Y_ur", "N_ur", "Z_uq", "M_uq", "Y_uudr", "N_uudr", "Z_uuds", "M_uuds"] {
         if !fins[key].is_null() {
             c[key] = fins[key].clone();
@@ -267,7 +293,7 @@ pub fn model(i: &Inputs) -> Result<Value, String> {
         "mass": i.rb.mass, "volume": i.volume, "W": i.rb.mass * G, "B": i.rho * G * i.volume,
         "r_g": t3(sub(i.rb.cg, o)), "r_b": t3(sub(i.cb, o)),
         "M_RB": mat(&mrb), "M_A": mat(&ma), "M": mat(&m), "D_linear": mat(&[[0.0; 6]; 6]),
-        "D_quadratic": dq, "lift": {"body": body, "fins": fins}, "coefficients": c,
+        "D_quadratic": dq, "lift": lift, "coefficients": c,
         "hull": {"panels": npan, "length": l, "diameter": dia, "panel_size": h},
         "water": {"density": i.rho, "nu": i.nu}, "reference_speed": i.speed, "notes": notes,
     }))

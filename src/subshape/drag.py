@@ -149,6 +149,9 @@ class DragModel:
     cdc_hull: float = CDC_HULL
     cdc_fin: float = CDC_FIN
     warnings: list[str] = field(default_factory=list)
+    #: (1 + k) from a CFD case (subshape.cfd, UW-52): the hull and fins together have the
+    #: friction drag C_F,ITTC(Re_L)·(1 + k) on their wetted area, in place of Hoerner's form factors.
+    cfd_form_factor: float | None = None
 
     def __post_init__(self) -> None:
         if not (self.hull.length > 0 and self.hull.diameter > 0 and self.hull.area > 0):
@@ -224,9 +227,14 @@ class DragModel:
         q = 0.5 * rho * speed * speed
         re = speed * self.hull.length / nu
         cf = ittc57(re)
-        cd_hull = cf * hull_form_factor(self.hull.diameter / self.hull.length)
-        r_hull = q * cd_hull * self.hull.area
-        r_fins = sum(q * ittc57(speed * f.chord / nu) * fin_form_factor(f.tc) * f.area for f in self.fins)
+        if self.cfd_form_factor:
+            cd_hull = cf * self.cfd_form_factor
+            r_hull = q * cd_hull * (self.hull.area + sum(f.area for f in self.fins))
+            r_fins = 0.0
+        else:
+            cd_hull = cf * hull_form_factor(self.hull.diameter / self.hull.length)
+            r_hull = q * cd_hull * self.hull.area
+            r_fins = sum(q * ittc57(speed * f.chord / nu) * fin_form_factor(f.tc) * f.area for f in self.fins)
         r_app = sum(q * a.cd_area for a in self.appendages)
         base = r_hull + r_fins + r_app
         m = base * self.margin_pct / 100

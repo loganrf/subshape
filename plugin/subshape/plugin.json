@@ -632,6 +632,11 @@
               "title": "Sway and heave speeds (m/s)",
               "default": "0.25:1:0.25"
             },
+            "use_cfd": {
+              "type": "boolean",
+              "title": "Use the CFD results of Sub CFD (when kept)",
+              "default": true
+            },
             "note": {
               "type": "boolean",
               "title": "Show a design note",
@@ -703,6 +708,11 @@
               "title": "Drag margin (%; blank: the value of Sub drag)",
               "minimum": 0,
               "maximum": 100
+            },
+            "use_cfd": {
+              "type": "boolean",
+              "title": "Use the CFD results of Sub CFD (when kept)",
+              "default": true
             },
             "note": {
               "type": "boolean",
@@ -783,6 +793,150 @@
               "type": "boolean",
               "title": "Write the JSON and YAML files",
               "default": true
+            },
+            "use_cfd": {
+              "type": "boolean",
+              "title": "Use the CFD results of Sub CFD (when kept)",
+              "default": true
+            },
+            "note": {
+              "type": "boolean",
+              "title": "Show a design note",
+              "default": true
+            }
+          }
+        }
+      },
+      {
+        "name": "sub-cfd",
+        "effect": "edit",
+        "job": true,
+        "input_schema": {
+          "type": "object",
+          "title": "Sub CFD (OpenFOAM)",
+          "x-solidcraft-icon": "icons/sub-cfd.svg",
+          "x-solidcraft-field-order": "declared",
+          "description": "Step case: writes a one-phase OpenFOAM case of the hull and fins to the exports folder. Step import: reads its forces and keeps the form factor and lift for drag and the 6-DOF model.",
+          "properties": {
+            "step": {
+              "type": "string",
+              "title": "Step",
+              "enum": [
+                "case",
+                "import"
+              ],
+              "default": "case"
+            },
+            "name": {
+              "type": "string",
+              "title": "Case folder name",
+              "default": "subshape-openfoam"
+            },
+            "water": {
+              "type": "string",
+              "title": "Water",
+              "enum": [
+                "design",
+                "fresh",
+                "seawater"
+              ],
+              "default": "design",
+              "description": "design: the water case of the entry Water (seawater if none)",
+              "x-solidcraft-visible-when": {
+                "field": "step",
+                "eq": "case"
+              }
+            },
+            "depth": {
+              "type": "number",
+              "title": "Depth (m)",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 6500,
+              "x-solidcraft-visible-when": {
+                "field": "step",
+                "eq": "case"
+              }
+            },
+            "speeds": {
+              "type": "string",
+              "title": "Speeds (m/s; list or start:stop:step)",
+              "default": "1.5",
+              "x-solidcraft-visible-when": {
+                "field": "step",
+                "eq": "case"
+              }
+            },
+            "angles": {
+              "type": "string",
+              "title": "Angles at the design speed (alpha,beta in degrees; ; between pairs)",
+              "default": "",
+              "description": "For the lift derivatives: for example 4,0; 8,0; 0,4; 0,8",
+              "x-solidcraft-visible-when": {
+                "field": "step",
+                "eq": "case"
+              }
+            },
+            "design_speed": {
+              "type": "number",
+              "title": "Design speed (m/s; blank: the highest speed)",
+              "exclusiveMinimum": 0,
+              "maximum": 20,
+              "x-solidcraft-visible-when": {
+                "field": "step",
+                "eq": "case"
+              }
+            },
+            "cells": {
+              "type": "number",
+              "title": "Background cells per hull length",
+              "default": 12,
+              "minimum": 4,
+              "maximum": 100,
+              "x-solidcraft-visible-when": {
+                "field": "step",
+                "eq": "case"
+              }
+            },
+            "iterations": {
+              "type": "integer",
+              "title": "Iterations",
+              "default": 1500,
+              "minimum": 50,
+              "maximum": 100000,
+              "x-solidcraft-visible-when": {
+                "field": "step",
+                "eq": "case"
+              }
+            },
+            "processors": {
+              "type": "integer",
+              "title": "Processors",
+              "default": 1,
+              "minimum": 1,
+              "maximum": 1024,
+              "x-solidcraft-visible-when": {
+                "field": "step",
+                "eq": "case"
+              }
+            },
+            "mesh_study": {
+              "type": "boolean",
+              "title": "Mesh study (coarse and fine meshes at the design speed)",
+              "default": false,
+              "x-solidcraft-visible-when": {
+                "field": "step",
+                "eq": "case"
+              }
+            },
+            "write_files": {
+              "type": "boolean",
+              "title": "Write the files",
+              "default": true,
+              "x-solidcraft-visible-when": {
+                "field": "step",
+                "eq": "case"
+              }
             },
             "note": {
               "type": "boolean",
