@@ -62,7 +62,8 @@ found one error, now fixed: openfoam.org 11 needs `searchableBox` for the refine
 ## Not done yet
 
 - V-36 against the SUBOFF data (Groves et al. 1989, Huang et al. 1992): the sources are on hosts
-  that this session cannot reach. openfoam.org 13 is not tested yet (no image here); the case uses
-  only names that 13 also accepts. The import is checked with forces made from known derivatives
+  that this session cannot reach.
+- A run in openfoam.org 13: not tested here (no image). The dictionaries are the same as
+  Shipshape's (also tested on 11 only). The import is checked with forces made from known derivatives
   (`tests/test_v36_cfd.py`), and the plugin against Python (`tests/test_plugin_s3a.py`).
 - Rotating-arm runs (Y_ur, N_ur, Z_uq, M_uq) and propeller models.
