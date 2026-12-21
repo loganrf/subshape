@@ -97,13 +97,9 @@ pub fn box_fill(name: &str, bx: &Value, f: f64, rho: f64, kind: &str) -> Result<
 /// Runs a cut analysis and, when it fails, puts the model back as it was. A failed cut search
 /// (for example a vessel that is nearly awash) can stop with the hull cut, and the next analysis
 /// in the same run would then measure the cut pieces.
+/// marinekit's `host::guarded` also drops the checkpoint after a good run (SolidCraft 0.68 keeps 16).
 fn guarded<T>(f: impl FnOnce() -> Result<T, PluginError>) -> Result<T, PluginError> {
-    let cp = host::checkpoint()?;
-    let r = f();
-    if r.is_err() {
-        host::restore(&cp, false)?;
-    }
-    r
+    host::guarded(f)
 }
 
 pub fn hull_of(d: &Design, rho: f64) -> Hull {
