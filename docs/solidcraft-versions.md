@@ -1,6 +1,6 @@
 # Supported SolidCraft versions
 
-As of 17 Dec 2026. Subshape supports SolidCraft 0.62 and 0.66 (0.66 replaces 0.65, from marinekit v0.4.1).
+As of 21 Dec 2026. Subshape supports SolidCraft 0.62 and 0.68 (0.68 replaces 0.66, from marinekit v0.4.3).
 
 Subshape keeps the same version policy as [Shipshape](https://github.com/loganrf/shipshape/blob/main/docs/solidcraft-versions.md),
 because both use the same host layer from [marinekit](https://github.com/loganrf/marinekit):
@@ -26,7 +26,7 @@ package (`pip install -e '.[test]'` installs it).
 2. Change the `solidcraft` pin in `pyproject.toml` and the README note.
 3. If code needs a version feature, add it to `[features]` in `plugin/subshape-src/Cargo.toml`
    and list it in `hosts.json`. `host-0-65` turns on marinekit's whole-hull cuts in `stab`
-   (SolidCraft 0.65 and newer), which the surfaced states of S5 use; the 0.66 package has it.
+   (SolidCraft 0.65 and newer), which the surfaced states of S5 use; the 0.68 package has it.
 4. CI runs the plugin test cases and `solidcraft plugin check` for each version.
 
 ## Test results
