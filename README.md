@@ -11,12 +11,12 @@ Subshape does naval architecture of submerged craft (AUVs, ROVs and small submar
 exact B-rep of a SolidCraft assembly. [Shipshape](https://github.com/loganrf/shipshape) does
 surface craft. Both use the shared host layer in [marinekit](https://github.com/loganrf/marinekit).
 
-**Supported SolidCraft versions:** 0.62 and 0.66 (Subshape 0.1.0). Subshape supports at least
+**Supported SolidCraft versions:** 0.62 and 0.66 (Subshape 0.2.0). Subshape supports at least
 one SolidCraft version from each of the last 3 weeks, and at most 3 versions at a time. Each
 release has one plugin package for each version. See
 [docs/solidcraft-versions.md](docs/solidcraft-versions.md).
 
-**Status (17 Dec 2026): phases S3a and S5.** The `subshape` command makes a Myring hull and
+**Status (21 Dec 2026): release 0.2.0 has phases S1 to S6 and the PDF report. Subshape is on the [SolidCraft Workshop](https://workshop.solidcraft.io) from 0.2.0 ([docs/workshop.md](docs/workshop.md)).** The `subshape` command makes a Myring hull and
 fins, and gives the submerged hydrostatics and the buoyancy against depth
 ([docs/hydrostatics.md](docs/hydrostatics.md)), and the drag, speed, endurance and range with
 thrusters and a battery ([docs/performance.md](docs/performance.md)), the 6-DOF model in the
