@@ -5,7 +5,7 @@
   "kind": "plugin",
   "version": "0.2.0",
   "licence": "MIT",
-  "min_app_version": "0.66.0",
+  "min_app_version": "0.79.0",
   "summary": "Naval architecture of AUVs, ROVs and small submarines: buoyancy, trim, drag, endurance, ballast, diving, pressure housings, 6-DOF model and CFD.",
   "description": "WORKSHOP.md",
   "category": "other",

@@ -3,7 +3,7 @@
   "name": "Subshape",
   "version": "0.2.0",
   "description": "Naval architecture of submerged craft (AUVs, ROVs, submarines): Myring hull, submerged hydrostatics, depth, drag, endurance, 6-DOF model, thrusters, housings, ballast, diving and emergency.",
-  "min_host_version": "0.62.0",
+  "min_host_version": "0.68.0",
   "updates": {
     "github": "loganrf/subshape"
   },
