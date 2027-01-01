@@ -11,7 +11,7 @@ Subshape does naval architecture of submerged craft (AUVs, ROVs and small submar
 exact B-rep of a SolidCraft assembly. [Shipshape](https://github.com/loganrf/shipshape) does
 surface craft. Both use the shared host layer in [marinekit](https://github.com/loganrf/marinekit).
 
-**Supported SolidCraft versions:** 0.62 and 0.66 (Subshape 0.1.0). Subshape supports at least
+**Supported SolidCraft versions:** 0.62 and 0.68 (Subshape 0.1.0). Subshape supports at least
 one SolidCraft version from each of the last 3 weeks, and at most 3 versions at a time. Each
 release has one plugin package for each version. See
 [docs/solidcraft-versions.md](docs/solidcraft-versions.md).
@@ -47,7 +47,7 @@ OpenFOAM case, S4 open-frame ROVs, ballast and diving, and pressure housings.
 ```
 pip install -e '.[test]'
 rustup target add wasm32-unknown-unknown   # and install wasm-tools
-plugin/build.sh 0.66.0
+plugin/build.sh 0.68.0
 solidcraft plugin test plugin/subshape --require-cases
 python -m pytest -q
 ```
